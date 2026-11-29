@@ -468,21 +468,32 @@ export async function restoreSessionFromFirebaseAuth(
     return { user: null, workspace: null };
   }
 
-  // If applicant was approved into a workspace, make sure member binding exists
+  // Ensure workspace member binding exists and matches active session claims
   if (user.workspaceId) {
     try {
       const memberRef = doc(db, 'workspaces', user.workspaceId, 'members', firebaseUser.uid);
       const memberSnap = await getDoc(memberRef);
-      if (!memberSnap.exists()) {
+      const existingMember = memberSnap.exists()
+        ? (memberSnap.data() as Record<string, unknown>)
+        : null;
+      const targetLinkedId = user.linkedProfileId || user.id;
+      const needsSync =
+        !existingMember ||
+        existingMember.role !== user.role ||
+        existingMember.linkedProfileId !== targetLinkedId ||
+        existingMember.userId !== user.id ||
+        existingMember.loginKey !== sessionData.loginKey ||
+        existingMember.claimProof !== sessionData.claimProof;
+      if (needsSync) {
         await setDoc(memberRef, {
           uid: firebaseUser.uid,
           workspaceId: user.workspaceId,
           role: user.role,
-          linkedProfileId: user.linkedProfileId,
+          linkedProfileId: targetLinkedId,
           userId: user.id,
           loginKey: sessionData.loginKey,
           claimProof: sessionData.claimProof,
-          createdAt: new Date().toISOString(),
+          createdAt: String(existingMember?.createdAt || new Date().toISOString()),
         });
       }
       const wsSnap = await getDoc(doc(db, 'workspaces', user.workspaceId));
@@ -570,6 +581,9 @@ export async function loginWithCredentials(
       });
     }
     await batch.commit();
+    if (entry.workspaceId) {
+      await getDoc(doc(db, 'workspaces', entry.workspaceId, 'members', fbUser.uid));
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `activeSessions/${fbUser.uid}`);
   }
@@ -851,6 +865,29 @@ export async function changeOwnPasswordInFirestore(
   const nowIso = new Date().toISOString();
   const creds = await computeCredentialHashes(cleanPass, currentUser.id, currentUser.phone || '');
 
+  let existingSessionCreatedAt = nowIso;
+  let existingMemberCreatedAt = nowIso;
+  if (fbUser.isAnonymous) {
+    const [sessionSnap, memberSnap] = await Promise.all([
+      getDoc(doc(db, 'activeSessions', fbUser.uid)).catch(() => null),
+      currentUser.workspaceId
+        ? getDoc(doc(db, 'workspaces', currentUser.workspaceId, 'members', fbUser.uid)).catch(
+            () => null
+          )
+        : Promise.resolve(null),
+    ]);
+    if (sessionSnap?.exists()) {
+      existingSessionCreatedAt = String(
+        (sessionSnap.data() as { createdAt?: string }).createdAt || nowIso
+      );
+    }
+    if (memberSnap?.exists()) {
+      existingMemberCreatedAt = String(
+        (memberSnap.data() as { createdAt?: string }).createdAt || nowIso
+      );
+    }
+  }
+
   try {
     const batch = writeBatch(db);
     batch.update(doc(db, 'loginDirectory', loginKey), {
@@ -871,8 +908,16 @@ export async function changeOwnPasswordInFirestore(
       mustChangePassword: false,
     });
     if (fbUser.isAnonymous) {
-      batch.update(doc(db, 'activeSessions', fbUser.uid), {
+      batch.set(doc(db, 'activeSessions', fbUser.uid), {
+        uid: fbUser.uid,
+        userId: currentUser.id,
+        loginKey,
+        role: currentUser.role,
+        workspaceId: currentUser.workspaceId || '',
+        fullName: currentUser.fullName,
+        linkedProfileId: currentUser.linkedProfileId || currentUser.id,
         claimProof: creds.claimProof,
+        createdAt: existingSessionCreatedAt,
         updatedAt: nowIso,
       });
     }
@@ -884,13 +929,25 @@ export async function changeOwnPasswordInFirestore(
           updatedAt: nowIso,
         }
       );
-      if (fbUser.isAnonymous) {
-        batch.update(doc(db, 'workspaces', currentUser.workspaceId, 'members', fbUser.uid), {
-          claimProof: creds.claimProof,
-        });
-      }
+    }
+    if (currentUser.workspaceId && fbUser.isAnonymous) {
+      batch.set(doc(db, 'workspaces', currentUser.workspaceId, 'members', fbUser.uid), {
+        uid: fbUser.uid,
+        workspaceId: currentUser.workspaceId,
+        role: currentUser.role,
+        linkedProfileId: currentUser.linkedProfileId || currentUser.id,
+        userId: currentUser.id,
+        loginKey,
+        claimProof: creds.claimProof,
+        createdAt: existingMemberCreatedAt,
+      });
     }
     await batch.commit();
+    if (currentUser.workspaceId && fbUser.isAnonymous) {
+      await getDoc(doc(db, 'workspaces', currentUser.workspaceId, 'members', fbUser.uid)).catch(
+        () => null
+      );
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `loginDirectory/${loginKey}`);
   }
@@ -1442,6 +1499,54 @@ export async function deleteWorkspaceCascadeInFirestore(workspaceId: string): Pr
 // WORKSPACE REAL-TIME SUBSCRIPTION (BUNDLE)
 // ============================================================================
 
+async function ensureWorkspaceMembershipReady(
+  workspaceId: string,
+  currentUser: SessionUser
+): Promise<boolean> {
+  const fbUser = auth.currentUser;
+  if (!fbUser) return false;
+  if (currentUser.role === 'environment_owner' && !fbUser.isAnonymous) {
+    return true;
+  }
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      const sessionSnap = await getDoc(doc(db, 'activeSessions', fbUser.uid));
+      if (sessionSnap.exists()) {
+        if (currentUser.role === 'environment_owner') {
+          return true;
+        }
+        const sessionData = sessionSnap.data() as ActiveSession;
+        const memberRef = doc(db, 'workspaces', workspaceId, 'members', fbUser.uid);
+        const memberSnap = await getDoc(memberRef);
+        const targetLinkedId =
+          sessionData.linkedProfileId || currentUser.linkedProfileId || currentUser.id;
+        if (memberSnap.exists()) {
+          return true;
+        }
+        if (sessionData.workspaceId === workspaceId && sessionData.claimProof) {
+          await setDoc(memberRef, {
+            uid: fbUser.uid,
+            workspaceId,
+            role: sessionData.role || currentUser.role,
+            linkedProfileId: targetLinkedId,
+            userId: sessionData.userId || currentUser.id,
+            loginKey: sessionData.loginKey || toLoginKey(currentUser.username),
+            claimProof: sessionData.claimProof,
+            createdAt: new Date().toISOString(),
+          });
+          return true;
+        }
+      }
+    } catch {
+      // retry briefly if session/member write is still propagating
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+
+  return false;
+}
+
 export function subscribeWorkspaceBundle(
   workspaceId: string,
   currentUser: SessionUser,
@@ -1454,6 +1559,7 @@ export function subscribeWorkspaceBundle(
     currentUser.role === 'head_servant' ||
     currentUser.role === 'assistant_head';
 
+  let disposed = false;
   let currentWorkspace: Workspace | null = null;
   let students: Student[] = [];
   let servants: Servant[] = [];
@@ -1465,7 +1571,7 @@ export function subscribeWorkspaceBundle(
   let servantLogs: ServantLog[] = [];
 
   const emitIfReady = () => {
-    if (!currentWorkspace) return;
+    if (disposed || !currentWorkspace) return;
     onBundle({
       workspace: currentWorkspace,
       students,
@@ -1481,172 +1587,197 @@ export function subscribeWorkspaceBundle(
 
   const unsubs: Unsubscribe[] = [];
 
-  unsubs.push(
-    onSnapshot(
-      doc(db, 'workspaces', workspaceId),
-      (snap) => {
-        if (!snap.exists()) {
-          onError('مساحة الخدمة غير موجودة أو تم حذفها.');
-          return;
+  const attachListeners = () => {
+    if (disposed) return;
+
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'workspaces', workspaceId),
+        (snap) => {
+          if (!snap.exists()) {
+            onError('مساحة الخدمة غير موجودة أو تم حذفها.');
+            return;
+          }
+          currentWorkspace = snap.data() as Workspace;
+          emitIfReady();
+        },
+        (err) => {
+          onError('تعذر مزامنة بيانات الفصل.');
+          handleFirestoreError(err, OperationType.GET, `workspaces/${workspaceId}`);
         }
-        currentWorkspace = snap.data() as Workspace;
-        emitIfReady();
-      },
-      (err) => {
-        onError('تعذر مزامنة بيانات الفصل.');
-        handleFirestoreError(err, OperationType.GET, `workspaces/${workspaceId}`);
-      }
-    )
-  );
-
-  unsubs.push(
-    onSnapshot(
-      collection(db, 'workspaces', workspaceId, 'servants'),
-      (snap) => {
-        servants = snap.docs.map((d) => d.data() as Servant);
-        emitIfReady();
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/servants`)
-    )
-  );
-
-  unsubs.push(
-    onSnapshot(
-      collection(db, 'workspaces', workspaceId, 'monthlySchedules'),
-      (snap) => {
-        monthlySchedules = snap.docs
-          .map((d) => d.data() as MonthlySchedule)
-          .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-        emitIfReady();
-      },
-      (err) =>
-        handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/monthlySchedules`)
-    )
-  );
-
-  const annQuery = isStudent
-    ? query(
-        collection(db, 'workspaces', workspaceId, 'announcements'),
-        where('target', 'in', ['all', 'students_only'])
-      )
-    : collection(db, 'workspaces', workspaceId, 'announcements');
-
-  unsubs.push(
-    onSnapshot(
-      annQuery,
-      (snap) => {
-        announcements = snap.docs
-          .map((d) => d.data() as Announcement)
-          .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-        emitIfReady();
-      },
-      (err) =>
-        handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/announcements`)
-    )
-  );
-
-  if (isStudent && currentUser.linkedProfileId) {
-    unsubs.push(
-      onSnapshot(
-        doc(db, 'workspaces', workspaceId, 'students', currentUser.linkedProfileId),
-        (snap) => {
-          students = snap.exists() ? [snap.data() as Student] : [];
-          emitIfReady();
-        },
-        (err) =>
-          handleFirestoreError(
-            err,
-            OperationType.GET,
-            `workspaces/${workspaceId}/students/${currentUser.linkedProfileId}`
-          )
       )
     );
+
     unsubs.push(
       onSnapshot(
-        query(
-          collection(db, 'workspaces', workspaceId, 'changeRequests'),
-          where('studentId', '==', currentUser.linkedProfileId)
-        ),
+        collection(db, 'workspaces', workspaceId, 'servants'),
         (snap) => {
-          changeRequests = snap.docs
-            .map((d) => d.data() as ChangeRequest)
-            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          servants = snap.docs.map((d) => d.data() as Servant);
           emitIfReady();
         },
-        (err) =>
-          handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/changeRequests`)
+        (err) => handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/servants`)
       )
     );
-  } else {
+
     unsubs.push(
       onSnapshot(
-        collection(db, 'workspaces', workspaceId, 'students'),
+        collection(db, 'workspaces', workspaceId, 'monthlySchedules'),
         (snap) => {
-          students = snap.docs
-            .map((d) => d.data() as Student)
-            .sort((a, b) => a.fullName.localeCompare(b.fullName, 'ar'));
-          emitIfReady();
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/students`)
-      )
-    );
-    unsubs.push(
-      onSnapshot(
-        collection(db, 'workspaces', workspaceId, 'visitationSchedules'),
-        (snap) => {
-          visitationSchedules = snap.docs.map((d) => d.data() as VisitationRecord);
+          monthlySchedules = snap.docs
+            .map((d) => d.data() as MonthlySchedule)
+            .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
           emitIfReady();
         },
         (err) =>
           handleFirestoreError(
             err,
             OperationType.LIST,
-            `workspaces/${workspaceId}/visitationSchedules`
+            `workspaces/${workspaceId}/monthlySchedules`
           )
       )
     );
-    unsubs.push(
-      onSnapshot(
-        collection(db, 'workspaces', workspaceId, 'changeRequests'),
-        (snap) => {
-          changeRequests = snap.docs
-            .map((d) => d.data() as ChangeRequest)
-            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-          emitIfReady();
-        },
-        (err) =>
-          handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/changeRequests`)
-      )
-    );
-  }
 
-  if (isAdmin) {
+    const annQuery = isStudent
+      ? query(
+          collection(db, 'workspaces', workspaceId, 'announcements'),
+          where('target', 'in', ['all', 'students_only'])
+        )
+      : collection(db, 'workspaces', workspaceId, 'announcements');
+
     unsubs.push(
       onSnapshot(
-        collection(db, 'workspaces', workspaceId, 'accounts'),
+        annQuery,
         (snap) => {
-          accounts = snap.docs.map((d) => d.data() as WorkspaceAccount);
-          emitIfReady();
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/accounts`)
-      )
-    );
-    unsubs.push(
-      onSnapshot(
-        collection(db, 'workspaces', workspaceId, 'servantLogs'),
-        (snap) => {
-          servantLogs = snap.docs
-            .map((d) => d.data() as ServantLog)
+          announcements = snap.docs
+            .map((d) => d.data() as Announcement)
             .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
           emitIfReady();
         },
         (err) =>
-          handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/servantLogs`)
+          handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/announcements`)
       )
     );
-  }
+
+    if (isStudent && currentUser.linkedProfileId) {
+      unsubs.push(
+        onSnapshot(
+          doc(db, 'workspaces', workspaceId, 'students', currentUser.linkedProfileId),
+          (snap) => {
+            students = snap.exists() ? [snap.data() as Student] : [];
+            emitIfReady();
+          },
+          (err) =>
+            handleFirestoreError(
+              err,
+              OperationType.GET,
+              `workspaces/${workspaceId}/students/${currentUser.linkedProfileId}`
+            )
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(
+            collection(db, 'workspaces', workspaceId, 'changeRequests'),
+            where('studentId', '==', currentUser.linkedProfileId)
+          ),
+          (snap) => {
+            changeRequests = snap.docs
+              .map((d) => d.data() as ChangeRequest)
+              .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+            emitIfReady();
+          },
+          (err) =>
+            handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/changeRequests`)
+        )
+      );
+    } else {
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'workspaces', workspaceId, 'students'),
+          (snap) => {
+            students = snap.docs
+              .map((d) => d.data() as Student)
+              .sort((a, b) => a.fullName.localeCompare(b.fullName, 'ar'));
+            emitIfReady();
+          },
+          (err) => {
+            onError('تعذر تحميل قائمة المخدومين بسبب الصلاحيات.');
+            handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/students`);
+          }
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'workspaces', workspaceId, 'visitationSchedules'),
+          (snap) => {
+            visitationSchedules = snap.docs.map((d) => d.data() as VisitationRecord);
+            emitIfReady();
+          },
+          (err) =>
+            handleFirestoreError(
+              err,
+              OperationType.LIST,
+              `workspaces/${workspaceId}/visitationSchedules`
+            )
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'workspaces', workspaceId, 'changeRequests'),
+          (snap) => {
+            changeRequests = snap.docs
+              .map((d) => d.data() as ChangeRequest)
+              .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+            emitIfReady();
+          },
+          (err) =>
+            handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/changeRequests`)
+        )
+      );
+    }
+
+    if (isAdmin) {
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'workspaces', workspaceId, 'accounts'),
+          (snap) => {
+            accounts = snap.docs.map((d) => d.data() as WorkspaceAccount);
+            emitIfReady();
+          },
+          (err) => {
+            onError('تعذر تحميل حسابات الفصل بسبب الصلاحيات.');
+            handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/accounts`);
+          }
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'workspaces', workspaceId, 'servantLogs'),
+          (snap) => {
+            servantLogs = snap.docs
+              .map((d) => d.data() as ServantLog)
+              .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+            emitIfReady();
+          },
+          (err) =>
+            handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/servantLogs`)
+        )
+      );
+    }
+  };
+
+  void (async () => {
+    const ready = await ensureWorkspaceMembershipReady(workspaceId, currentUser);
+    if (disposed) return;
+    if (!ready) {
+      onError('تعذر التحقق من ربط الجلسة بمساحة الخدمة. يرجى المحاولة مرة أخرى.');
+      return;
+    }
+    attachListeners();
+  })();
 
   return () => {
+    disposed = true;
     for (const u of unsubs) u();
   };
 }

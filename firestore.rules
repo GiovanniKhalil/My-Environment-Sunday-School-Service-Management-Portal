@@ -69,8 +69,19 @@ service cloud.firestore {
         get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.status == 'active';
     }
 
+    function hasWorkspaceSession(workspaceId) {
+      return hasActiveSession() &&
+        'workspaceId' in activeSessionData() &&
+        activeSessionData().workspaceId == workspaceId &&
+        'role' in activeSessionData() &&
+        activeSessionData().role in ['head_servant', 'assistant_head', 'servant', 'student'];
+    }
+
     function isWorkspaceMember(workspaceId) {
-      return isSignedIn() && exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid));
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)) ||
+        hasWorkspaceSession(workspaceId)
+      );
     }
 
     function memberData(workspaceId) {
@@ -78,7 +89,15 @@ service cloud.firestore {
     }
 
     function memberRole(workspaceId) {
-      return memberData(workspaceId).role;
+      return exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid))
+        ? memberData(workspaceId).role
+        : activeSessionData().role;
+    }
+
+    function memberLinkedProfileId(workspaceId) {
+      return exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid))
+        ? memberData(workspaceId).linkedProfileId
+        : activeSessionData().linkedProfileId;
     }
 
     function isWorkspaceHeadServant(workspaceId) {
@@ -866,7 +885,7 @@ service cloud.firestore {
           isEnvironmentOwner() || isWorkspaceAdmin(workspaceId)
         );
         allow list: if isEnvironmentOwner() || (
-          isSignedIn() && isWorkspaceAdmin(workspaceId) && existing().workspaceId == workspaceId
+          isSignedIn() && isWorkspaceAdmin(workspaceId)
         );
         allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(accountId) &&
           existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
@@ -911,10 +930,10 @@ service cloud.firestore {
         allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(studentId) && (
           isEnvironmentOwner() ||
           isWorkspaceServantOrAbove(workspaceId) ||
-          (isWorkspaceMember(workspaceId) && memberData(workspaceId).linkedProfileId == studentId)
+          (isWorkspaceMember(workspaceId) && memberLinkedProfileId(workspaceId) == studentId)
         );
         allow list: if isEnvironmentOwner() || (
-          isSignedIn() && isWorkspaceServantOrAbove(workspaceId) && existing().workspaceId == workspaceId
+          isSignedIn() && isWorkspaceServantOrAbove(workspaceId)
         );
         allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(studentId) &&
           isValidStudent(incoming(), workspaceId) &&
@@ -945,7 +964,7 @@ service cloud.firestore {
           isEnvironmentOwner() || isWorkspaceMember(workspaceId)
         );
         allow list: if isEnvironmentOwner() || (
-          isSignedIn() && isWorkspaceMember(workspaceId) && existing().workspaceId == workspaceId
+          isSignedIn() && isWorkspaceMember(workspaceId)
         );
         allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(servantId) &&
           existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
@@ -984,7 +1003,7 @@ service cloud.firestore {
           isEnvironmentOwner() || isWorkspaceMember(workspaceId)
         );
         allow list: if isEnvironmentOwner() || (
-          isSignedIn() && isWorkspaceMember(workspaceId) && existing().workspaceId == workspaceId
+          isSignedIn() && isWorkspaceMember(workspaceId)
         );
         allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(scheduleId) &&
           workspaceExists(workspaceId) && isValidMonthlySchedule(incoming(), workspaceId) &&
@@ -1014,7 +1033,7 @@ service cloud.firestore {
           isEnvironmentOwner() || isWorkspaceServantOrAbove(workspaceId)
         );
         allow list: if isEnvironmentOwner() || (
-          isSignedIn() && isWorkspaceServantOrAbove(workspaceId) && existing().workspaceId == workspaceId
+          isSignedIn() && isWorkspaceServantOrAbove(workspaceId)
         );
         allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(visitId) &&
           workspaceExists(workspaceId) && isValidVisitation(incoming(), workspaceId) &&
@@ -1041,12 +1060,13 @@ service cloud.firestore {
           isWorkspaceServantOrAbove(workspaceId) ||
           (isWorkspaceMember(workspaceId) && existing().target in ['all', 'students_only'])
         );
-        allow list: if isEnvironmentOwner() || (
-          isSignedIn() &&
-          isWorkspaceMember(workspaceId) &&
-          existing().workspaceId == workspaceId &&
-          (existing().target in ['all', 'students_only'] || isWorkspaceServantOrAbove(workspaceId))
-        );
+        allow list: if isEnvironmentOwner() ||
+          (isSignedIn() && isWorkspaceServantOrAbove(workspaceId)) ||
+          (
+            isSignedIn() &&
+            isWorkspaceMember(workspaceId) &&
+            existing().target in ['all', 'students_only']
+          );
         allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(announcementId) &&
           workspaceExists(workspaceId) && isValidAnnouncement(incoming(), workspaceId) &&
           isWorkspaceServantOrAbove(workspaceId);
@@ -1072,12 +1092,12 @@ service cloud.firestore {
           isEnvironmentOwner() ||
           isWorkspaceServantOrAbove(workspaceId) ||
           existing().ownerUid == request.auth.uid ||
-          (isWorkspaceMember(workspaceId) && memberData(workspaceId).linkedProfileId == existing().studentId)
+          (isWorkspaceMember(workspaceId) && memberLinkedProfileId(workspaceId) == existing().studentId)
         );
         allow list: if isEnvironmentOwner() || isWorkspaceServantOrAbove(workspaceId) || (
-          isSignedIn() && isWorkspaceMember(workspaceId) && existing().workspaceId == workspaceId && (
+          isSignedIn() && isWorkspaceMember(workspaceId) && (
             existing().ownerUid == request.auth.uid ||
-            existing().studentId == memberData(workspaceId).linkedProfileId
+            existing().studentId == memberLinkedProfileId(workspaceId)
           )
         );
         allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(requestId) &&

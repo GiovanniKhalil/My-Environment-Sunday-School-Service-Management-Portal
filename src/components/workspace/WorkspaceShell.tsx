@@ -51,6 +51,9 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
   const noopRefresh = useCallback(async () => {}, []);
 
   useEffect(() => {
+    if (currentUser.mustChangePassword) {
+      return;
+    }
     setLoading(true);
     setError('');
     const unsub = subscribeWorkspaceBundle(
