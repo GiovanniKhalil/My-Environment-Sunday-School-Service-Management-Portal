@@ -653,11 +653,11 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
 
       {/* Sub-Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl">
+        <div className="flex items-center gap-2 sm:gap-3 p-1.5 bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl w-full sm:w-fit max-w-full overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => setSubTab('schedule')}
-            className={`px-4 py-2 rounded-lg text-xs font-bold cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
               subTab === 'schedule' ? 'bg-[#7A1523] text-white' : 'text-[#755953]'
             }`}
           >
@@ -666,11 +666,11 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
           <button
             type="button"
             onClick={() => setSubTab('visitation')}
-            className={`px-4 py-2 rounded-lg text-xs font-bold cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
               subTab === 'visitation' ? 'bg-[#7A1523] text-white' : 'text-[#755953]'
             }`}
           >
-            لوحة الافتقاد الأسبوعي ({visitationSchedules.length})
+            الافتقاد الأسبوعي ({visitationSchedules.length})
           </button>
         </div>
 

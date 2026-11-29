@@ -372,29 +372,29 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
       </div>
 
       {/* Two-Tab Switcher */}
-      <div className="flex flex-wrap items-center gap-1 p-1 bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl w-fit">
+      <div className="flex items-center gap-2 sm:gap-3 p-1.5 bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl w-full sm:w-fit max-w-full overflow-x-auto no-scrollbar">
         <button
           type="button"
           onClick={() => setSubTab('leaders')}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+          className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
             subTab === 'leaders'
               ? 'bg-[#7A1523] text-white'
               : 'text-[#755953] hover:text-[#2C1813]'
           }`}
         >
-          <Users className="w-4 h-4" />
+          <Users className="w-4 h-4 shrink-0" />
           إدارة حسابات الأمناء ({leaderItems.length})
         </button>
         <button
           type="button"
           onClick={() => setSubTab('workspaces')}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+          className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
             subTab === 'workspaces'
               ? 'bg-[#7A1523] text-white'
               : 'text-[#755953] hover:text-[#2C1813]'
           }`}
         >
-          <Building2 className="w-4 h-4" />
+          <Building2 className="w-4 h-4 shrink-0" />
           إدارة حسابات الفصول ({workspaces.length})
         </button>
       </div>
@@ -598,7 +598,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
             </div>
 
             <div className="px-5 py-3.5 bg-[#FAF6EE]/70 border-b border-[#EAE0D5] flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#FFFDF9] border border-[#EAE0D5] rounded-xl w-fit">
+              <div className="flex items-center gap-2 sm:gap-3 p-1.5 bg-[#FFFDF9] border border-[#EAE0D5] rounded-xl w-full md:w-fit max-w-full overflow-x-auto no-scrollbar">
                 {[
                   { key: 'all', label: `الكل (${leaderStats.total})` },
                   { key: 'head_servant', label: `أمناء الفصول (${leaderStats.heads})` },
@@ -609,7 +609,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                     key={f.key}
                     type="button"
                     onClick={() => setLeaderFilter(f.key as LeaderFilter)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                       leaderFilter === f.key
                         ? 'bg-[#7A1523] text-white'
                         : 'text-[#755953] hover:text-[#2C1813]'

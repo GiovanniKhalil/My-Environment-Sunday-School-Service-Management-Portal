@@ -347,7 +347,7 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
 
         {/* Filters & Search */}
         <div className="px-5 py-3.5 bg-[#FAF6EE]/70 border-b border-[#EAE0D5] flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#FFFDF9] border border-[#EAE0D5] rounded-xl w-fit">
+          <div className="flex items-center gap-2 sm:gap-3 p-1.5 bg-[#FFFDF9] border border-[#EAE0D5] rounded-xl w-full md:w-fit max-w-full overflow-x-auto no-scrollbar">
             {[
               { key: 'all', label: `الكل (${stats.total})` },
               { key: 'servants', label: `الخدام (${stats.servants})` },
@@ -358,7 +358,7 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
                 key={item.key}
                 type="button"
                 onClick={() => setFilter(item.key as AccountFilter)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                   filter === item.key
                     ? 'bg-[#7A1523] text-white'
                     : 'text-[#755953] hover:text-[#2C1813]'

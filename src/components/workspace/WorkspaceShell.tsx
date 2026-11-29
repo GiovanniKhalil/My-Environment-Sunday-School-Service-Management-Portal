@@ -100,7 +100,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
       {/* Branded Workspace Sticky Header */}
       <header className="sticky top-0 z-30 bg-[#FFFDF9]/95 backdrop-blur-xs border-b border-[#EAE0D5]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
             <img
               src={resolveLogoUrl(activeWorkspace.logoUrl)}
               alt={activeWorkspace.className}
@@ -108,14 +108,14 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               className="w-9 h-9 rounded-xl object-cover border border-[#EAE0D5] shrink-0"
             />
             <div className="min-w-0">
-              <span className="font-extrabold text-xs sm:text-base text-[#2C1813] block truncate max-w-[120px] sm:max-w-xs">
+              <span className="font-extrabold text-sm sm:text-base text-[#2C1813] block truncate max-w-[150px] sm:max-w-xs">
                 {activeWorkspace.className}
               </span>
             </div>
           </div>
 
           {!isStudent && (
-            <nav className="hidden md:flex items-center gap-1 p-1 bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl">
+            <nav className="hidden xl:flex items-center gap-2 p-1 bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl shrink-0">
               {[
                 { key: 'home', label: 'لوحة الخدمة' },
                 { key: 'students', label: 'المخدومين' },
@@ -127,7 +127,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
                   key={t.key}
                   type="button"
                   onClick={() => setActiveTab(t.key as WorkspaceTab)}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     activeTab === t.key
                       ? 'bg-[#7A1523] text-white'
                       : 'text-[#755953] hover:text-[#2C1813]'
@@ -144,7 +144,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               <button
                 type="button"
                 onClick={onBackToOwnerConsole}
-                className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl bg-[#FBF2D8] border border-[#D4AF37]/40 text-[#A46714] text-xs font-bold whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl bg-[#FBF2D8] border border-[#D4AF37]/40 text-[#A46714] text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <ArrowRight className="w-4 h-4 shrink-0" />
                 <span className="sm:hidden">المنصة</span>
@@ -163,28 +163,32 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
           </div>
         </div>
 
-        {/* Mobile Tab Bar for Servants */}
+        {/* Row 2: Dedicated Sub-Bar for Workspace Roles (< xl / < 1280px) */}
         {!isStudent && (
-          <div className="flex md:hidden border-t border-[#EAE0D5] px-4 py-2 gap-2 overflow-x-auto bg-[#FAF6EE]">
-            {[
-              { key: 'home', label: 'الرئيسية' },
-              { key: 'students', label: 'المخدومين' },
-              { key: 'schedules', label: 'الجدول والافتقاد' },
-              { key: 'leadership', label: 'الخدام والأمان' },
-              { key: 'chat', label: 'التواصل والشات' },
-            ].map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setActiveTab(t.key as WorkspaceTab)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
-                  activeTab === t.key ? 'bg-[#7A1523] text-white' : 'text-[#755953]'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
+          <nav className="flex xl:hidden border-t border-[#EAE0D5] bg-[#FAF6EE]/95">
+            <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 py-2 flex items-center gap-2 sm:gap-3 overflow-x-auto no-scrollbar">
+              {[
+                { key: 'home', label: 'لوحة الخدمة' },
+                { key: 'students', label: 'المخدومين' },
+                { key: 'schedules', label: 'الجدول والافتقاد' },
+                { key: 'leadership', label: 'الخدام والأمان' },
+                { key: 'chat', label: 'التواصل والشات' },
+              ].map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setActiveTab(t.key as WorkspaceTab)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    activeTab === t.key
+                      ? 'bg-[#7A1523] text-white'
+                      : 'text-[#755953] hover:text-[#2C1813] hover:bg-[#FFFDF9]/80'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </nav>
         )}
       </header>
 

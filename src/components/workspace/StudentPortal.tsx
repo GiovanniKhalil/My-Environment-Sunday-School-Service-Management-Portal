@@ -103,24 +103,24 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   return (
     <div className="space-y-6">
       {/* Sub-navigation */}
-      <div className="flex items-center gap-2 p-1 bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl w-fit">
+      <div className="flex items-center gap-2 sm:gap-3 p-1.5 bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl w-full sm:w-fit max-w-full overflow-x-auto no-scrollbar">
         <button
           type="button"
           onClick={() => setSubView('home')}
-          className={`px-4 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             subView === 'home' ? 'bg-[#7A1523] text-white' : 'text-[#755953] hover:text-[#2C1813]'
           }`}
         >
-          بوابة المخدوم الرئيسية
+          بوابة المخدوم
         </button>
         <button
           type="button"
           onClick={() => setSubView('profile')}
-          className={`px-4 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             subView === 'profile' ? 'bg-[#7A1523] text-white' : 'text-[#755953] hover:text-[#2C1813]'
           }`}
         >
-          البيانات الشخصية وطلبات التعديل
+          البيانات وطلبات التعديل
         </button>
       </div>
 

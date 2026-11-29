@@ -294,64 +294,40 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
     <div className="min-h-screen bg-[#FAF7F2] text-[#2C1813]">
       {/* Top Bar */}
       <header className="sticky top-0 z-30 bg-[#FFFDF9]/95 backdrop-blur-xs border-b border-[#EAE0D5]">
+        {/* Row 1: Brand + Primary Actions (and inline nav only on xl >= 1280px) */}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 shrink-0 min-w-0">
+          <div className="flex items-center gap-3 min-w-0">
             <img
               src={DEFAULT_PLATFORM_EMBLEM}
               alt="شعار المنصة"
               className="w-9 h-9 rounded-xl object-cover border border-[#EAE0D5] shrink-0"
             />
-            <span className="font-extrabold text-xs sm:text-base text-[#2C1813] truncate">
+            <span className="font-extrabold text-sm sm:text-base text-[#2C1813] truncate">
               <span className="sm:hidden">لوحة المالك</span>
               <span className="hidden sm:inline">لوحة تحكم صاحب الـ Environment</span>
             </span>
           </div>
 
-          <nav className="hidden md:flex items-center gap-1 p-1 bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl">
-            <button
-              type="button"
-              onClick={() => setActiveTab('workspaces')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                activeTab === 'workspaces'
-                  ? 'bg-[#7A1523] text-white'
-                  : 'text-[#755953] hover:text-[#2C1813]'
-              }`}
-            >
-              الفصول والمساحات ({workspaces.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('requests')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                activeTab === 'requests'
-                  ? 'bg-[#7A1523] text-white'
-                  : 'text-[#755953] hover:text-[#2C1813]'
-              }`}
-            >
-              طلبات التسجيل ({pendingApplicants.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('security')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                activeTab === 'security'
-                  ? 'bg-[#7A1523] text-white'
-                  : 'text-[#755953] hover:text-[#2C1813]'
-              }`}
-            >
-              إدارة الحسابات والأمان
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('chat')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                activeTab === 'chat'
-                  ? 'bg-[#7A1523] text-white'
-                  : 'text-[#755953] hover:text-[#2C1813]'
-              }`}
-            >
-              مركز التواصل والشات
-            </button>
+          <nav className="hidden xl:flex items-center gap-2 p-1 bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl shrink-0">
+            {[
+              { key: 'workspaces' as const, label: `الفصول (${workspaces.length})` },
+              { key: 'requests' as const, label: `الطلبات (${pendingApplicants.length})` },
+              { key: 'security' as const, label: 'الحسابات والأمان' },
+              { key: 'chat' as const, label: 'التواصل والشات' },
+            ].map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setActiveTab(t.key)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeTab === t.key
+                    ? 'bg-[#7A1523] text-white'
+                    : 'text-[#755953] hover:text-[#2C1813]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -367,7 +343,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             <button
               type="button"
               onClick={onLogout}
-              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl border border-[#EAE0D5] hover:bg-[#FAF6EE] text-[#7A1523] text-xs font-bold shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl border border-[#EAE0D5] hover:bg-[#FAF6EE] text-[#7A1523] text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
               title="تسجيل الخروج"
             >
               <LogOut className="w-4 h-4 shrink-0" />
@@ -376,45 +352,30 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           </div>
         </div>
 
-        {/* Mobile Tab Strip */}
-        <div className="flex md:hidden border-t border-[#EAE0D5] px-4 py-2 gap-2 overflow-x-auto bg-[#FAF6EE]">
-          <button
-            type="button"
-            onClick={() => setActiveTab('workspaces')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
-              activeTab === 'workspaces' ? 'bg-[#7A1523] text-white' : 'text-[#755953]'
-            }`}
-          >
-            الفصول ({workspaces.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('requests')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
-              activeTab === 'requests' ? 'bg-[#7A1523] text-white' : 'text-[#755953]'
-            }`}
-          >
-            الطلبات ({pendingApplicants.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('security')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
-              activeTab === 'security' ? 'bg-[#7A1523] text-white' : 'text-[#755953]'
-            }`}
-          >
-            الحسابات والأمان
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('chat')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
-              activeTab === 'chat' ? 'bg-[#7A1523] text-white' : 'text-[#755953]'
-            }`}
-          >
-            التواصل والشات
-          </button>
-        </div>
+        {/* Row 2: Dedicated Sub-Bar (< xl / < 1280px, including mobile, tablet & split-screen) */}
+        <nav className="flex xl:hidden border-t border-[#EAE0D5] bg-[#FAF6EE]/95">
+          <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 py-2 flex items-center gap-2 sm:gap-3 overflow-x-auto no-scrollbar">
+            {[
+              { key: 'workspaces' as const, label: `الفصول (${workspaces.length})` },
+              { key: 'requests' as const, label: `الطلبات (${pendingApplicants.length})` },
+              { key: 'security' as const, label: 'الحسابات والأمان' },
+              { key: 'chat' as const, label: 'التواصل والشات' },
+            ].map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setActiveTab(t.key)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeTab === t.key
+                    ? 'bg-[#7A1523] text-white'
+                    : 'text-[#755953] hover:text-[#2C1813] hover:bg-[#FFFDF9]/80'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </nav>
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
