@@ -857,6 +857,7 @@ export async function changeOwnPasswordInFirestore(
       salt: creds.salt,
       passwordHash: creds.passwordHash,
       claimVerifier: creds.claimVerifier,
+      phoneProofVerifier: creds.phoneProofVerifier,
       mustChangePassword: false,
       updatedAt: nowIso,
     });

@@ -591,7 +591,8 @@ service cloud.firestore {
           incoming().linkedProfileId == existing().linkedProfileId &&
           incoming().createdAt == existing().createdAt &&
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'salt', 'passwordHash', 'claimVerifier', 'mustChangePassword', 'updatedAt'
+            'salt', 'passwordHash', 'claimVerifier', 'phoneProofVerifier',
+            'lastResetProof', 'mustChangePassword', 'updatedAt'
           ])
         ) ||
         (

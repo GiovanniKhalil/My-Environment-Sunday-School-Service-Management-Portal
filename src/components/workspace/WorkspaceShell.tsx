@@ -272,7 +272,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
             </div>
 
             {passError && (
-              <div className="px-4 py-2.5 rounded-xl bg-[#FDF2F4] text-xs font-bold text-[#7A1523]">
+              <div className="px-4 py-2.5 rounded-xl bg-[#FDF2F4] border border-[#7A1523]/20 text-xs font-bold text-[#7A1523] break-words [overflow-wrap:anywhere] overflow-hidden">
                 {passError}
               </div>
             )}
