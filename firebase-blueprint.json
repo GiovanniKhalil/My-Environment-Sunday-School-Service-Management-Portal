@@ -6,16 +6,16 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "churchName": { "type": "string", "minLength": 2, "maxLength": 120 },
-        "className": { "type": "string", "minLength": 2, "maxLength": 120 },
-        "stageConfig": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "churchName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "stageConfig": { "type": "string", "maxLength": 1000 },
         "grades": { "type": "array" },
         "stages": { "type": "array" },
-        "logoUrl": { "type": "string", "maxLength": 250000 },
-        "verse": { "type": "string", "maxLength": 300 },
+        "logoUrl": { "type": "string", "maxLength": 500000 },
+        "verse": { "type": "string", "maxLength": 500 },
         "status": { "type": "string", "enum": ["active", "suspended"] },
         "headServantId": { "type": "string", "maxLength": 128 },
-        "headServantName": { "type": "string", "maxLength": 120 },
+        "headServantName": { "type": "string", "maxLength": 160 },
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "studentCount": { "type": "number" },
         "servantCount": { "type": "number" },
@@ -24,6 +24,19 @@
         "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
       "required": ["id", "churchName", "className", "status", "ownerUid", "createdAt"]
+    },
+    "OwnerCredentials": {
+      "title": "OwnerCredentials",
+      "description": "Salted SHA-256 credentials and claimVerifier for Environment Owner dual sign-in.",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "salt": { "type": "string", "minLength": 16, "maxLength": 64 },
+        "passwordHash": { "type": "string", "minLength": 64, "maxLength": 128 },
+        "claimVerifier": { "type": "string", "minLength": 64, "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["username", "salt", "passwordHash", "claimVerifier", "updatedAt"]
     },
     "WorkspaceMember": {
       "title": "WorkspaceMember",
@@ -72,10 +85,10 @@
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "userId": { "type": "string", "minLength": 2, "maxLength": 128 },
-        "loginKey": { "type": "string", "minLength": 2, "maxLength": 256 },
-        "role": { "type": "string", "enum": ["applicant", "head_servant", "assistant_head", "servant", "student"] },
+        "loginKey": { "type": "string", "minLength": 2, "maxLength": 320 },
+        "role": { "type": "string", "enum": ["environment_owner", "applicant", "head_servant", "assistant_head", "servant", "student"] },
         "workspaceId": { "type": "string", "maxLength": 128 },
-        "fullName": { "type": "string", "maxLength": 120 },
+        "fullName": { "type": "string", "maxLength": 160 },
         "linkedProfileId": { "type": "string", "maxLength": 128 },
         "claimProof": { "type": "string", "minLength": 64, "maxLength": 128 },
         "createdAt": { "type": "string", "maxLength": 64 },
@@ -146,7 +159,7 @@
       "properties": {
         "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "type": { "type": "string", "enum": ["group", "direct", "workspace_internal", "applicant_direct"] },
-        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 260 },
         "isBroadcast": { "type": "boolean" },
         "isCustomGroup": { "type": "boolean" },
         "memberIds": { "type": "array" },
@@ -155,11 +168,11 @@
         "createdAt": { "type": "string", "maxLength": 64 },
         "participantUid": { "type": "string", "maxLength": 128 },
         "participantUserId": { "type": "string", "maxLength": 128 },
-        "participantName": { "type": "string", "maxLength": 120 },
+        "participantName": { "type": "string", "maxLength": 160 },
         "participantRole": { "type": "string", "maxLength": 40 },
         "workspaceId": { "type": "string", "maxLength": 128 },
-        "churchName": { "type": "string", "maxLength": 120 },
-        "className": { "type": "string", "maxLength": 120 },
+        "churchName": { "type": "string", "maxLength": 160 },
+        "className": { "type": "string", "maxLength": 160 },
         "lastMessage": { "type": "string", "maxLength": 500 },
         "lastMessageAt": { "type": "string", "maxLength": 64 }
       },
@@ -293,6 +306,10 @@
     }
   },
   "firestore": {
+    "/system_config/{configId}": {
+      "schema": { "$ref": "#/entities/OwnerCredentials" },
+      "description": "Environment Owner credentials and platform system configuration."
+    },
     "/loginDirectory/{loginKey}": {
       "schema": { "$ref": "#/entities/LoginDirectoryEntry" },
       "description": "Case-sensitive credential lookup for anonymous multi-device authentication."

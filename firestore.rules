@@ -13,7 +13,7 @@ service cloud.firestore {
     }
 
     function isValidLoginKey(id) {
-      return id is string && id.size() >= 2 && id.size() <= 256 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 2 && id.size() <= 320 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     function incoming() {
@@ -30,12 +30,23 @@ service cloud.firestore {
 
     function isEnvironmentOwner() {
       return isSignedIn() && (
-        (request.auth.token.email == 'jovanni.ayman@gmail.com' && request.auth.token.email_verified == true) ||
+        (
+          'email' in request.auth.token &&
+          'email_verified' in request.auth.token &&
+          request.auth.token.email == 'jovanni.ayman@gmail.com' &&
+          request.auth.token.email_verified == true
+        ) ||
         (
           hasActiveSession() &&
+          'role' in activeSessionData() &&
           activeSessionData().role == 'environment_owner' &&
+          'userId' in activeSessionData() &&
           activeSessionData().userId == 'owner_root' &&
+          'claimProof' in activeSessionData() &&
+          activeSessionData().claimProof is string &&
+          activeSessionData().claimProof.size() == 64 &&
           exists(/databases/$(database)/documents/system_config/owner_credentials) &&
+          'claimVerifier' in get(/databases/$(database)/documents/system_config/owner_credentials).data &&
           hashing.sha256(activeSessionData().claimProof.toUtf8()).toHexString().lower() == get(/databases/$(database)/documents/system_config/owner_credentials).data.claimVerifier
         )
       );
@@ -132,6 +143,16 @@ service cloud.firestore {
     }
 
     // --- Entity Validation Blueprints ---
+    function isValidOwnerCredentials(data) {
+      return data.keys().hasAll(['username', 'salt', 'passwordHash', 'claimVerifier', 'updatedAt']) &&
+        data.keys().hasOnly(['username', 'salt', 'passwordHash', 'claimVerifier', 'updatedAt']) &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 100 &&
+        data.salt is string && data.salt.size() >= 16 && data.salt.size() <= 64 &&
+        data.passwordHash is string && data.passwordHash.size() >= 64 && data.passwordHash.size() <= 128 &&
+        data.claimVerifier is string && data.claimVerifier.size() >= 64 && data.claimVerifier.size() <= 128 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
     function isValidLoginDirectory(data, loginKey) {
       return data.keys().hasAll([
           'loginKey', 'userId', 'username', 'role', 'workspaceId',
@@ -147,10 +168,10 @@ service cloud.firestore {
         data.loginKey == loginKey &&
         isValidLoginKey(data.loginKey) &&
         isValidId(data.userId) &&
-        data.username is string && data.username.size() >= 2 && data.username.size() <= 64 &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 100 &&
         data.role in ['applicant', 'head_servant', 'assistant_head', 'servant', 'student'] &&
         data.workspaceId is string && data.workspaceId.size() <= 128 &&
-        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 160 &&
         data.status in ['active', 'pending', 'approved', 'rejected', 'suspended'] &&
         data.mustChangePassword is bool &&
         data.linkedProfileId is string && data.linkedProfileId.size() <= 128 &&
@@ -176,9 +197,9 @@ service cloud.firestore {
         isValidId(data.uid) &&
         isValidId(data.userId) &&
         isValidLoginKey(data.loginKey) &&
-        data.role in ['applicant', 'head_servant', 'assistant_head', 'servant', 'student'] &&
+        data.role in ['environment_owner', 'applicant', 'head_servant', 'assistant_head', 'servant', 'student'] &&
         data.workspaceId is string && data.workspaceId.size() <= 128 &&
-        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 160 &&
         data.linkedProfileId is string && data.linkedProfileId.size() <= 128 &&
         data.claimProof is string && data.claimProof.size() == 64 &&
         data.createdAt is string && data.createdAt.size() <= 64 &&
@@ -193,18 +214,18 @@ service cloud.firestore {
           'studentCount', 'servantCount', 'customGroupIds', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
-        data.churchName is string && data.churchName.size() >= 2 && data.churchName.size() <= 120 &&
-        data.className is string && data.className.size() >= 2 && data.className.size() <= 120 &&
+        data.churchName is string && data.churchName.size() >= 1 && data.churchName.size() <= 160 &&
+        data.className is string && data.className.size() >= 1 && data.className.size() <= 160 &&
         data.status in ['active', 'suspended'] &&
         data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
         data.createdAt is string && data.createdAt.size() <= 64 &&
-        (!('stageConfig' in data) || (data.stageConfig is string && data.stageConfig.size() <= 200)) &&
-        (!('grades' in data) || (data.grades is list && data.grades.size() <= 15 && (data.grades.size() == 0 || data.grades[0] is string))) &&
-        (!('stages' in data) || (data.stages is list && data.stages.size() <= 15 && (data.stages.size() == 0 || data.stages[0] is map))) &&
-        (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 250000)) &&
-        (!('verse' in data) || (data.verse is string && data.verse.size() <= 300)) &&
+        (!('stageConfig' in data) || (data.stageConfig is string && data.stageConfig.size() <= 1000)) &&
+        (!('grades' in data) || (data.grades is list && data.grades.size() <= 30 && (data.grades.size() == 0 || data.grades[0] is string))) &&
+        (!('stages' in data) || (data.stages is list && data.stages.size() <= 30 && (data.stages.size() == 0 || data.stages[0] is map))) &&
+        (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 500000)) &&
+        (!('verse' in data) || (data.verse is string && data.verse.size() <= 500)) &&
         (!('headServantId' in data) || (data.headServantId is string && data.headServantId.size() <= 128)) &&
-        (!('headServantName' in data) || (data.headServantName is string && data.headServantName.size() <= 120)) &&
+        (!('headServantName' in data) || (data.headServantName is string && data.headServantName.size() <= 160)) &&
         (!('studentCount' in data) || (data.studentCount is number && data.studentCount >= 0)) &&
         (!('servantCount' in data) || (data.servantCount is number && data.servantCount >= 0)) &&
         (!('customGroupIds' in data) || (data.customGroupIds is list && data.customGroupIds.size() <= 100 && (data.customGroupIds.size() == 0 || data.customGroupIds[0] is string))) &&
@@ -238,14 +259,14 @@ service cloud.firestore {
         ]) &&
         isValidId(data.id) &&
         data.workspaceId == workspaceId &&
-        data.username is string && data.username.size() >= 2 && data.username.size() <= 64 &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 100 &&
         data.role in ['head_servant', 'assistant_head', 'servant', 'student'] &&
-        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 160 &&
         data.linkedProfileId is string && data.linkedProfileId.size() <= 128 &&
         data.mustChangePassword is bool &&
         data.isActive is bool &&
         data.createdAt is string && data.createdAt.size() <= 64 &&
-        (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
         (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
@@ -257,9 +278,9 @@ service cloud.firestore {
           'ownerUid', 'approvedWorkspaceId', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
-        data.username is string && data.username.size() >= 2 && data.username.size() <= 64 &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 100 &&
         data.role in ['environment_owner', 'applicant', 'head_servant', 'assistant_head', 'servant', 'student'] &&
-        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 160 &&
         data.status in ['active', 'pending', 'approved', 'rejected', 'suspended'] &&
         data.createdAt is string && data.createdAt.size() <= 64 &&
         (!('workspaceId' in data) || (data.workspaceId is string && data.workspaceId.size() <= 128)) &&
@@ -278,13 +299,13 @@ service cloud.firestore {
           'serviceVision', 'mustChangePassword', 'linkedProfileId'
         ]) &&
         data.userId == userId &&
-        (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
         (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
         (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() <= 128)) &&
         (!('salt' in data) || (data.salt is string && data.salt.size() <= 64)) &&
-        (!('proposedChurchName' in data) || (data.proposedChurchName is string && data.proposedChurchName.size() <= 120)) &&
-        (!('proposedClassName' in data) || (data.proposedClassName is string && data.proposedClassName.size() <= 120)) &&
-        (!('proposedStageConfig' in data) || (data.proposedStageConfig is string && data.proposedStageConfig.size() <= 200)) &&
+        (!('proposedChurchName' in data) || (data.proposedChurchName is string && data.proposedChurchName.size() <= 160)) &&
+        (!('proposedClassName' in data) || (data.proposedClassName is string && data.proposedClassName.size() <= 160)) &&
+        (!('proposedStageConfig' in data) || (data.proposedStageConfig is string && data.proposedStageConfig.size() <= 1000)) &&
         (!('serviceVision' in data) || (data.serviceVision is string && data.serviceVision.size() <= 1500)) &&
         (!('mustChangePassword' in data) || (data.mustChangePassword is bool)) &&
         (!('linkedProfileId' in data) || (data.linkedProfileId is string && data.linkedProfileId.size() <= 128));
@@ -300,7 +321,7 @@ service cloud.firestore {
         ]) &&
         isValidId(data.id) &&
         data.type in ['group', 'direct', 'workspace_internal', 'applicant_direct'] &&
-        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 260 &&
         (!('isBroadcast' in data) || (data.isBroadcast is bool)) &&
         (!('isCustomGroup' in data) || (data.isCustomGroup is bool)) &&
         (!('memberIds' in data) || (data.memberIds is list && data.memberIds.size() <= 100 && (data.memberIds.size() == 0 || data.memberIds[0] is string))) &&
@@ -309,11 +330,11 @@ service cloud.firestore {
         (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64)) &&
         (!('participantUid' in data) || (data.participantUid is string && data.participantUid.size() <= 128)) &&
         (!('participantUserId' in data) || (data.participantUserId is string && data.participantUserId.size() <= 128)) &&
-        (!('participantName' in data) || (data.participantName is string && data.participantName.size() <= 120)) &&
+        (!('participantName' in data) || (data.participantName is string && data.participantName.size() <= 160)) &&
         (!('participantRole' in data) || (data.participantRole is string && data.participantRole.size() <= 40)) &&
         (!('workspaceId' in data) || (data.workspaceId is string && data.workspaceId.size() <= 128)) &&
-        (!('churchName' in data) || (data.churchName is string && data.churchName.size() <= 120)) &&
-        (!('className' in data) || (data.className is string && data.className.size() <= 120)) &&
+        (!('churchName' in data) || (data.churchName is string && data.churchName.size() <= 160)) &&
+        (!('className' in data) || (data.className is string && data.className.size() <= 160)) &&
         (!('lastMessage' in data) || (data.lastMessage is string && data.lastMessage.size() <= 500)) &&
         (!('lastMessageAt' in data) || (data.lastMessageAt is string && data.lastMessageAt.size() <= 64));
     }
@@ -327,12 +348,12 @@ service cloud.firestore {
         isValidId(data.id) &&
         data.channelId == channelId &&
         data.senderUid == request.auth.uid &&
-        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120 &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 160 &&
         data.text is string && data.text.size() >= 1 && data.text.size() <= 2000 &&
         data.createdAt is string && data.createdAt.size() <= 64 &&
         (!('senderId' in data) || (data.senderId is string && data.senderId.size() <= 128)) &&
         (!('senderRole' in data) || (data.senderRole is string && data.senderRole.size() <= 40)) &&
-        (!('senderWorkspaceName' in data) || (data.senderWorkspaceName is string && data.senderWorkspaceName.size() <= 140)) &&
+        (!('senderWorkspaceName' in data) || (data.senderWorkspaceName is string && data.senderWorkspaceName.size() <= 240)) &&
         (!('isSystem' in data) || (data.isSystem is bool));
     }
 
@@ -346,21 +367,21 @@ service cloud.firestore {
         ]) &&
         isValidId(data.id) &&
         data.workspaceId == workspaceId &&
-        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
-        data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 80 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 160 &&
+        data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 160 &&
         data.points is number &&
         data.createdAt is string && data.createdAt.size() <= 64 &&
         (!('gender' in data) || data.gender in ['ذكر', 'أنثى']) &&
         (!('birthDate' in data) || (data.birthDate is string && data.birthDate.size() <= 20)) &&
-        (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
-        (!('parentPhone' in data) || (data.parentPhone is string && data.parentPhone.size() <= 32)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('parentPhone' in data) || (data.parentPhone is string && data.parentPhone.size() <= 40)) &&
         (!('address' in data) || (data.address is string && data.address.size() <= 240)) &&
-        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 250000)) &&
+        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500000)) &&
         (!('badges' in data) || (data.badges is list && data.badges.size() <= 20 && (data.badges.size() == 0 || data.badges[0] is string))) &&
         (!('evaluations' in data) || data.evaluations is map) &&
         (!('attendanceHistory' in data) || (data.attendanceHistory is list && data.attendanceHistory.size() <= 1000)) &&
         (!('pointsHistory' in data) || (data.pointsHistory is list && data.pointsHistory.size() <= 1000)) &&
-        (!('username' in data) || (data.username is string && data.username.size() <= 64)) &&
+        (!('username' in data) || (data.username is string && data.username.size() <= 100)) &&
         (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
@@ -372,14 +393,14 @@ service cloud.firestore {
         ]) &&
         isValidId(data.id) &&
         data.workspaceId == workspaceId &&
-        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 160 &&
         data.role in ['head_servant', 'assistant_head', 'servant'] &&
         data.createdAt is string && data.createdAt.size() <= 64 &&
-        (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
-        (!('assignedGrade' in data) || (data.assignedGrade is string && data.assignedGrade.size() <= 80)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('assignedGrade' in data) || (data.assignedGrade is string && data.assignedGrade.size() <= 160)) &&
         (!('gender' in data) || data.gender in ['ذكر', 'أنثى']) &&
-        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 250000)) &&
-        (!('username' in data) || (data.username is string && data.username.size() <= 64)) &&
+        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500000)) &&
+        (!('username' in data) || (data.username is string && data.username.size() <= 100)) &&
         (!('bio' in data) || (data.bio is string && data.bio.size() <= 500)) &&
         (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
@@ -515,7 +536,9 @@ service cloud.firestore {
     // --- System Config & Owner Credentials ---
     match /system_config/{configId} {
       allow get: if isEnvironmentOwner() || (isSignedIn() && configId == 'owner_credentials');
-      allow list, write: if isEnvironmentOwner();
+      allow list: if isEnvironmentOwner();
+      allow create, update: if isEnvironmentOwner() && (configId != 'owner_credentials' || isValidOwnerCredentials(incoming()));
+      allow delete: if isEnvironmentOwner();
     }
 
     // --- Test Connection Health Check ---
@@ -608,17 +631,18 @@ service cloud.firestore {
       allow list: if isEnvironmentOwner();
       allow create, update: if isSignedIn() && isValidId(uid) &&
         request.auth.uid == uid &&
+        isValidActiveSession(incoming(), uid) &&
         (
           (
             incoming().role == 'environment_owner' &&
             incoming().userId == 'owner_root' &&
             incoming().linkedProfileId == 'owner_root' &&
-            'claimProof' in incoming() && incoming().claimProof is string && incoming().claimProof.size() == 64 &&
             exists(/databases/$(database)/documents/system_config/owner_credentials) &&
+            'claimVerifier' in get(/databases/$(database)/documents/system_config/owner_credentials).data &&
             hashing.sha256(incoming().claimProof.toUtf8()).toHexString().lower() == get(/databases/$(database)/documents/system_config/owner_credentials).data.claimVerifier
           ) ||
           (
-            isValidActiveSession(incoming(), uid) &&
+            incoming().role != 'environment_owner' &&
             hasValidLoginClaim(incoming(), uid)
           )
         );
@@ -808,7 +832,8 @@ service cloud.firestore {
           isSignedIn() && existing().workspaceId == workspaceId && existing().uid == request.auth.uid
         );
         allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(uid) &&
-          workspaceExists(workspaceId) && isValidMember(incoming(), workspaceId) && (
+          existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+          isValidMember(incoming(), workspaceId) && (
             isEnvironmentOwner() ||
             isWorkspaceAdmin(workspaceId) ||
             (request.auth.uid == uid && hasValidWorkspaceLoginClaim(incoming(), uid, workspaceId))
