@@ -20,6 +20,7 @@ import {
   registerApplicantInFirestore,
   resetPasswordWithPhoneInFirestore,
 } from '../services/firestoreService';
+import { PWAInstallButton } from './PWAInstallBanner';
 
 interface LoginPortalProps {
   ownerEmail: string;
@@ -349,6 +350,8 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
                 <Users className="w-4 h-4 text-[#7A1523]" />
                 {googleLoading ? 'جاري الاتصال بـ Google...' : 'الدخول بحساب Google المعتمد لصاحب المنصة'}
               </button>
+
+              <PWAInstallButton className="w-full py-2.5" />
             </div>
           </section>
         </div>

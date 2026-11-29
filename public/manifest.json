@@ -1,0 +1,41 @@
+{
+  "id": "/",
+  "name": "منصة إدارة خدمات مدارس الأحد",
+  "short_name": "مدارس الأحد",
+  "description": "منصة سحابية متعددة الفصول لإدارة خدمات مدارس الأحد القبطية، متابعة المخدومين والخدام، جداول الخدمة والافتقاد، ومركز تواصل أمناء الفصول.",
+  "dir": "rtl",
+  "lang": "ar",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#7A1523",
+  "background_color": "#FAF7F2",
+  "categories": ["education", "lifestyle", "productivity"],
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
