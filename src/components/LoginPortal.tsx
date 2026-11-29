@@ -144,8 +144,9 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
               alt="شعار منصة مدارس الأحد"
               className="w-9 h-9 rounded-xl object-cover border border-[#EAE0D5]"
             />
-            <span className="font-extrabold text-base sm:text-lg text-[#2C1813] whitespace-nowrap">
-              منصة خدمات مدارس الأحد
+            <span className="font-extrabold text-xs sm:text-lg text-[#2C1813] whitespace-nowrap">
+              <span className="sm:hidden">خدمات مدارس الأحد</span>
+              <span className="hidden sm:inline">منصة خدمات مدارس الأحد</span>
             </span>
           </div>
 
@@ -167,10 +168,11 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
               setError('');
               setShowRegisterModal(true);
             }}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#7A1523] hover:bg-[#620F1B] text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-[#7A1523] hover:bg-[#620F1B] text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <UserPlus className="w-4 h-4" />
-            طلب إنشاء نظام لفصلك
+            <UserPlus className="w-4 h-4 shrink-0" />
+            <span className="sm:hidden">إنشاء فصل</span>
+            <span className="hidden sm:inline">طلب إنشاء نظام لفصلك</span>
           </button>
         </div>
       </header>
@@ -274,7 +276,7 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="username"
-                    className="w-full bg-[#FAF6EE] border border-[#EAE0D5] focus:border-[#7A1523] focus:outline-none rounded-xl px-4 py-3 text-sm text-left font-mono"
+                    className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] focus:border-[#7A1523] focus:outline-none rounded-xl px-4 py-3 text-sm text-left font-mono"
                   />
                 </div>
 
@@ -289,7 +291,7 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full bg-[#FAF6EE] border border-[#EAE0D5] focus:border-[#7A1523] focus:outline-none rounded-xl px-4 py-3 text-sm text-left"
+                    className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] focus:border-[#7A1523] focus:outline-none rounded-xl px-4 py-3 text-sm text-left"
                   />
                 </div>
 
