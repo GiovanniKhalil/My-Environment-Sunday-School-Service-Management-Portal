@@ -294,15 +294,16 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
     <div className="min-h-screen bg-[#FAF7F2] text-[#2C1813]">
       {/* Top Bar */}
       <header className="sticky top-0 z-30 bg-[#FFFDF9]/95 backdrop-blur-xs border-b border-[#EAE0D5]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6">
-          <div className="flex items-center gap-3 shrink-0">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 shrink-0 min-w-0">
             <img
               src={DEFAULT_PLATFORM_EMBLEM}
               alt="شعار المنصة"
-              className="w-9 h-9 rounded-xl object-cover border border-[#EAE0D5]"
+              className="w-9 h-9 rounded-xl object-cover border border-[#EAE0D5] shrink-0"
             />
-            <span className="font-extrabold text-base text-[#2C1813] whitespace-nowrap">
-              لوحة تحكم صاحب الـ Environment
+            <span className="font-extrabold text-xs sm:text-base text-[#2C1813] truncate">
+              <span className="sm:hidden">لوحة المالك</span>
+              <span className="hidden sm:inline">لوحة تحكم صاحب الـ Environment</span>
             </span>
           </div>
 
@@ -357,18 +358,20 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             <button
               type="button"
               onClick={openBlankWizard}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#7A1523] hover:bg-[#620F1B] text-white text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-[#7A1523] hover:bg-[#620F1B] text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
-              إنشاء فصل جديد
+              <Plus className="w-4 h-4 shrink-0" />
+              <span className="sm:hidden">جديد</span>
+              <span className="hidden sm:inline">إنشاء فصل جديد</span>
             </button>
             <button
               type="button"
               onClick={onLogout}
-              className="p-2 rounded-xl border border-[#EAE0D5] hover:bg-[#FAF6EE] text-[#755953] cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl border border-[#EAE0D5] hover:bg-[#FAF6EE] text-[#7A1523] text-xs font-bold shrink-0 cursor-pointer"
               title="تسجيل الخروج"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">خروج</span>
             </button>
           </div>
         </div>

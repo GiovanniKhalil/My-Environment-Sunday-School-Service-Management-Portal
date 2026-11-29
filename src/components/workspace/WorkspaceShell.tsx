@@ -99,8 +99,8 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     <div className="min-h-screen bg-[#FAF7F2] text-[#2C1813]">
       {/* Branded Workspace Sticky Header */}
       <header className="sticky top-0 z-30 bg-[#FFFDF9]/95 backdrop-blur-xs border-b border-[#EAE0D5]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0 shrink-0">
             <img
               src={resolveLogoUrl(activeWorkspace.logoUrl)}
               alt={activeWorkspace.className}
@@ -108,7 +108,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               className="w-9 h-9 rounded-xl object-cover border border-[#EAE0D5] shrink-0"
             />
             <div className="min-w-0">
-              <span className="font-extrabold text-sm sm:text-base text-[#2C1813] block truncate">
+              <span className="font-extrabold text-xs sm:text-base text-[#2C1813] block truncate max-w-[120px] sm:max-w-xs">
                 {activeWorkspace.className}
               </span>
             </div>
@@ -144,19 +144,21 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               <button
                 type="button"
                 onClick={onBackToOwnerConsole}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FBF2D8] border border-[#D4AF37]/40 text-[#A46714] text-xs font-bold whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl bg-[#FBF2D8] border border-[#D4AF37]/40 text-[#A46714] text-xs font-bold whitespace-nowrap cursor-pointer"
               >
-                <ArrowRight className="w-4 h-4" />
-                لوحة المنصة
+                <ArrowRight className="w-4 h-4 shrink-0" />
+                <span className="sm:hidden">المنصة</span>
+                <span className="hidden sm:inline">لوحة المنصة</span>
               </button>
             )}
             <button
               type="button"
               onClick={onLogout}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#EAE0D5] hover:bg-[#FAF6EE] text-xs font-bold text-[#7A1523] whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl border border-[#EAE0D5] hover:bg-[#FAF6EE] text-xs font-bold text-[#7A1523] whitespace-nowrap shrink-0 cursor-pointer"
+              title="تسجيل الخروج"
             >
-              <LogOut className="w-4 h-4" />
-              خروج
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">خروج</span>
             </button>
           </div>
         </div>
