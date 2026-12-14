@@ -103,8 +103,8 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
     <div className="min-h-screen bg-[#FAF7F2] text-[#2C1813]">
       {/* Branded Workspace Sticky Header */}
       <header className="sticky top-0 z-30 bg-[#FFFDF9]/95 backdrop-blur-xs border-b border-[#EAE0D5]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <img
               src={resolveLogoUrl(activeWorkspace.logoUrl)}
               alt={activeWorkspace.className}
@@ -112,7 +112,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               className="w-9 h-9 rounded-xl object-cover border border-[#EAE0D5] shrink-0"
             />
             <div className="min-w-0">
-              <span className="font-extrabold text-sm sm:text-base text-[#2C1813] block truncate max-w-[150px] sm:max-w-xs">
+              <span className="font-extrabold text-sm sm:text-base text-[#2C1813] block truncate max-w-[130px] sm:max-w-xs">
                 {activeWorkspace.className}
               </span>
             </div>
@@ -162,7 +162,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
               title="تسجيل الخروج"
             >
               <LogOut className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">خروج</span>
+              <span>خروج</span>
             </button>
           </div>
         </div>
@@ -170,7 +170,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         {/* Row 2: Dedicated Sub-Bar for Workspace Roles (< xl / < 1280px) */}
         {!isStudent && (
           <nav className="flex xl:hidden border-t border-[#EAE0D5] bg-[#FAF6EE]/95">
-            <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 py-2 flex items-center gap-2 sm:gap-3 overflow-x-auto no-scrollbar">
+            <div className="max-w-7xl mx-auto w-full px-3 sm:px-6 py-2 flex items-center gap-2 sm:gap-3 overflow-x-auto no-scrollbar">
               {[
                 { key: 'home', label: 'لوحة الخدمة' },
                 { key: 'students', label: 'المخدومين' },
@@ -196,7 +196,7 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
         )}
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-7">
+      <main className="max-w-7xl mx-auto px-3 sm:px-6 py-6 sm:py-7">
         {loading && !bundle ? (
           <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl p-12 text-center text-sm text-[#755953]">
             جاري تحميل بيانات مساحة الخدمة...
@@ -261,8 +261,8 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
 
       {/* Forced Password Change Modal on First Login with Temporary Password */}
       {currentUser.mustChangePassword && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl max-w-md w-full p-6 sm:p-8 space-y-4">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-md mx-auto overflow-x-hidden p-5 sm:p-8 space-y-4">
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-2xl bg-[#FDF2F4] text-[#7A1523] flex items-center justify-center">
                 <KeyRound className="w-5 h-5" />

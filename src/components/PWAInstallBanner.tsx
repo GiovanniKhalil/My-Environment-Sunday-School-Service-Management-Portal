@@ -22,12 +22,12 @@ const IOSInstallGuideModal: React.FC<IOSInstallModalProps> = ({ open, onClose })
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="ios-install-title"
     >
-      <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-[95vw] max-w-md mx-auto p-6 space-y-5 shadow-xl">
+      <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-md mx-auto overflow-x-hidden p-4 sm:p-6 space-y-5 shadow-xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <img

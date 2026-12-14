@@ -3,6 +3,7 @@ import {
   Award,
   Cake,
   CalendarCheck,
+  Check,
   FileSpreadsheet,
   Megaphone,
   MessageCircle,
@@ -11,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  ActionPreset,
   AnnouncementTarget,
   SessionUser,
   Student,
@@ -28,6 +30,8 @@ import {
   deleteAnnouncementInFirestore,
   recordBulkAttendanceInFirestore,
   recordBulkPointsInFirestore,
+  sanitizeId,
+  updateWorkspaceActionPresetsInFirestore,
 } from '../../services/firestoreService';
 
 interface ServantDashboardProps {
@@ -72,6 +76,13 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
   const [ptsMode, setPtsMode] = useState<'bonus' | 'penalty'>('bonus');
   const [ptsAmount, setPtsAmount] = useState(20);
   const [ptsReason, setPtsReason] = useState('');
+  const [saveAsPreset, setSaveAsPreset] = useState(false);
+  const [deletingPresetId, setDeletingPresetId] = useState('');
+
+  const actionPresets: ActionPreset[] = useMemo(
+    () => (Array.isArray(workspace.actionPresets) ? workspace.actionPresets : []),
+    [workspace.actionPresets]
+  );
 
   // Excel Export State
   const [expGrade, setExpGrade] = useState('all');
@@ -130,10 +141,36 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
     return Array.from(map.entries());
   }, [students, stageNames]);
 
-  const openAttendanceModal = () => {
+  const buildAttendanceMap = (
+    dateStr: string,
+    sessionStr: 'sunday_school' | 'mass'
+  ): Record<string, 'present' | 'absent'> => {
     const initial: Record<string, 'present' | 'absent'> = {};
-    for (const s of students) initial[s.id] = 'present';
-    setAttMap(initial);
+    for (const s of students) {
+      const existing = s.attendanceHistory.find(
+        (a) => a.date === dateStr && a.sessionType === sessionStr
+      );
+      initial[s.id] = existing ? existing.status : 'present';
+    }
+    return initial;
+  };
+
+  const previouslyRecordedIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const s of students) {
+      if (
+        s.attendanceHistory.some(
+          (a) => a.date === attDate && a.sessionType === attSession
+        )
+      ) {
+        ids.add(s.id);
+      }
+    }
+    return ids;
+  }, [students, attDate, attSession]);
+
+  const openAttendanceModal = () => {
+    setAttMap(buildAttendanceMap(attDate, attSession));
     setShowAttendanceModal(true);
   };
 
@@ -163,9 +200,21 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
     }
   };
 
+  const handleDeletePreset = async (presetId: string) => {
+    setDeletingPresetId(presetId);
+    try {
+      const next = actionPresets.filter((p) => p.id !== presetId);
+      await updateWorkspaceActionPresetsInFirestore(workspace.id, next);
+      await onRefresh();
+    } finally {
+      setDeletingPresetId('');
+    }
+  };
+
   const handleSavePoints = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (ptsSelectedIds.length === 0 || !ptsReason.trim()) return;
+    const cleanReason = ptsReason.trim();
+    if (ptsSelectedIds.length === 0 || !cleanReason) return;
     setSaving(true);
     try {
       await recordBulkPointsInFirestore(
@@ -173,13 +222,36 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
         ptsSelectedIds,
         ptsAmount,
         ptsMode,
-        ptsReason.trim(),
+        cleanReason,
         currentUser.fullName,
         students
       );
+
+      if (saveAsPreset) {
+        const duplicateExists = actionPresets.some(
+          (p) =>
+            p.type === ptsMode &&
+            p.points === ptsAmount &&
+            p.reason.trim() === cleanReason
+        );
+        if (!duplicateExists) {
+          const newPreset: ActionPreset = {
+            id: sanitizeId('pst'),
+            type: ptsMode,
+            points: Math.max(1, Number(ptsAmount) || 1),
+            reason: cleanReason,
+          };
+          await updateWorkspaceActionPresetsInFirestore(workspace.id, [
+            ...actionPresets,
+            newPreset,
+          ]);
+        }
+      }
+
       setShowPointsModal(false);
       setPtsSelectedIds([]);
       setPtsReason('');
+      setSaveAsPreset(false);
       setFeedback('تم تحديث رصيد النقاط للمخدومين المختارين.');
       await onRefresh();
     } finally {
@@ -208,6 +280,16 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
 
   const attFilteredStudents =
     attGrade === 'all' ? students : students.filter((s) => s.grade === attGrade);
+
+  const attSummaryCounts = useMemo(() => {
+    let present = 0;
+    let absent = 0;
+    for (const s of attFilteredStudents) {
+      if (attMap[s.id] === 'absent') absent++;
+      else present++;
+    }
+    return { present, absent };
+  }, [attFilteredStudents, attMap]);
 
   const togglePointStudent = (id: string) => {
     setPtsSelectedIds((prev) =>
@@ -258,7 +340,10 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setShowPointsModal(true)}
+            onClick={() => {
+              setSaveAsPreset(false);
+              setShowPointsModal(true);
+            }}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#FBF2D8] hover:bg-[#D4AF37]/25 border border-[#D4AF37]/40 text-[#2C1813] text-xs font-bold cursor-pointer"
           >
             <Award className="w-4 h-4 text-[#A46714]" />
@@ -379,20 +464,20 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
 
       {/* Birthday 3-Tab Modal */}
       {showBirthdayModal && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl max-w-2xl w-full max-h-[88vh] overflow-y-auto p-6 space-y-5">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-extrabold text-[#2C1813]">مركز أعياد الميلاد</h3>
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-2xl mx-auto max-h-[88vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base sm:text-lg font-extrabold text-[#2C1813]">مركز أعياد الميلاد</h3>
               <button
                 type="button"
                 onClick={() => setShowBirthdayModal(false)}
-                className="p-2 rounded-xl hover:bg-[#FAF6EE] cursor-pointer"
+                className="p-2 rounded-xl hover:bg-[#FAF6EE] cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="flex items-center gap-1 p-1 bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl w-fit">
+            <div className="flex items-center gap-1 p-1 bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl w-fit max-w-full overflow-x-auto no-scrollbar">
               {[
                 { key: 'today', label: `اليوم (${todayBirthdays.length})` },
                 { key: 'month', label: `هذا الشهر (${monthBirthdays.length})` },
@@ -402,7 +487,7 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
                   key={t.key}
                   type="button"
                   onClick={() => setBirthdayTab(t.key as 'today' | 'month' | 'all')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                     birthdayTab === t.key ? 'bg-[#7A1523] text-white' : 'text-[#755953]'
                   }`}
                 >
@@ -417,9 +502,9 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
                   <p className="py-8 text-center text-sm text-[#755953]">لا توجد أعياد ميلاد في هذه القائمة.</p>
                 ) : (
                   (birthdayTab === 'today' ? todayBirthdays : monthBirthdays).map((s) => (
-                    <div key={s.id} className="py-3 flex items-center justify-between gap-3">
-                      <div>
-                        <p className="font-bold text-sm text-[#2C1813]">{s.fullName}</p>
+                    <div key={s.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold text-sm text-[#2C1813] break-words">{s.fullName}</p>
                         <p className="text-xs text-[#755953] font-mono tabular-nums">
                           {s.grade} · {s.birthDate}
                         </p>
@@ -432,7 +517,7 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
                           )}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold shrink-0"
                         >
                           <MessageCircle className="w-3.5 h-3.5" />
                           تهنئة واتساب
@@ -457,9 +542,9 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
                       ) : (
                         <ul className="text-xs space-y-1">
                           {list.map((s) => (
-                            <li key={s.id} className="flex items-center justify-between">
-                              <span className="truncate">{s.fullName}</span>
-                              <span className="font-mono text-[11px] text-[#755953]">{s.birthDate.slice(5)}</span>
+                            <li key={s.id} className="flex items-center justify-between gap-2">
+                              <span className="min-w-0 break-words">{s.fullName}</span>
+                              <span className="font-mono text-[11px] text-[#755953] shrink-0">{s.birthDate.slice(5)}</span>
                             </li>
                           ))}
                         </ul>
@@ -475,26 +560,40 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
 
       {/* Quick Attendance Modal */}
       {showAttendanceModal && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-extrabold text-[#2C1813]">تسجيل الحضور والغياب السريع</h3>
-              <button type="button" onClick={() => setShowAttendanceModal(false)} className="cursor-pointer">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-2xl mx-auto max-h-[90vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base sm:text-lg font-extrabold text-[#2C1813]">
+                تسجيل الحضور والغياب السريع
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAttendanceModal(false)}
+                className="p-1.5 rounded-xl hover:bg-[#FAF6EE] cursor-pointer shrink-0"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleSaveAttendance} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <form onSubmit={handleSaveAttendance} className="space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
                 <input
                   type="date"
                   value={attDate}
-                  onChange={(e) => setAttDate(e.target.value)}
-                  className="bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2 text-sm font-mono"
+                  onChange={(e) => {
+                    const nextDate = e.target.value;
+                    setAttDate(nextDate);
+                    setAttMap(buildAttendanceMap(nextDate, attSession));
+                  }}
+                  className="w-full min-w-0 bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2 text-sm font-mono"
                 />
                 <select
                   value={attSession}
-                  onChange={(e) => setAttSession(e.target.value as 'sunday_school' | 'mass')}
-                  className="bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2 text-sm"
+                  onChange={(e) => {
+                    const nextSess = e.target.value as 'sunday_school' | 'mass';
+                    setAttSession(nextSess);
+                    setAttMap(buildAttendanceMap(attDate, nextSess));
+                  }}
+                  className="w-full min-w-0 bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2 text-sm"
                 >
                   <option value="sunday_school">مدارس الأحد</option>
                   <option value="mass">القداس الإلهي</option>
@@ -502,7 +601,7 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
                 <select
                   value={attGrade}
                   onChange={(e) => setAttGrade(e.target.value)}
-                  className="bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2 text-sm"
+                  className="w-full min-w-0 bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2 text-sm"
                 >
                   <option value="all">كل المراحل</option>
                   {stageNames.map((g) => (
@@ -511,39 +610,80 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
                 </select>
               </div>
 
-              <div className="divide-y divide-[#EAE0D5] max-h-80 overflow-y-auto border border-[#EAE0D5] rounded-2xl px-4">
-                {attFilteredStudents.map((s: Student) => (
-                  <div key={s.id} className="py-2.5 flex items-center justify-between gap-3">
-                    <div>
-                      <p className="font-bold text-sm text-[#2C1813]">{s.fullName}</p>
-                      <p className="text-[11px] text-[#755953]">{s.grade}</p>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setAttMap((p) => ({ ...p, [s.id]: 'present' }))}
-                        className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
-                          attMap[s.id] !== 'absent'
-                            ? 'bg-emerald-700 text-white'
-                            : 'bg-[#FAF6EE] text-[#755953]'
-                        }`}
-                      >
-                        حاضر
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAttMap((p) => ({ ...p, [s.id]: 'absent' }))}
-                        className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
-                          attMap[s.id] === 'absent'
-                            ? 'bg-[#7A1523] text-white'
-                            : 'bg-[#FAF6EE] text-[#755953]'
-                        }`}
-                      >
-                        غائب
-                      </button>
-                    </div>
-                  </div>
-                ))}
+              {/* Compact Summary & Legend Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#FAF6EE] border border-[#EAE0D5] text-xs">
+                <div className="flex items-center gap-3 font-bold tabular-nums">
+                  <span className="text-emerald-700">حاضر: {attSummaryCounts.present}</span>
+                  <span className="text-[#EAE0D5]">|</span>
+                  <span className="text-rose-700">غائب: {attSummaryCounts.absent}</span>
+                </div>
+                <div className="flex items-center gap-2.5 text-[11px] font-bold">
+                  <span className="inline-flex items-center gap-1 text-emerald-700">
+                    <Check className="w-3.5 h-3.5" />
+                    حاضر
+                  </span>
+                  <span className="text-[#EAE0D5]">|</span>
+                  <span className="inline-flex items-center gap-1 text-rose-600">
+                    <X className="w-3.5 h-3.5" />
+                    غائب
+                  </span>
+                </div>
+              </div>
+
+              <div className="divide-y divide-[#EAE0D5] max-h-80 overflow-y-auto border border-[#EAE0D5] rounded-2xl px-3 sm:px-4">
+                {attFilteredStudents.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-[#755953]">
+                    لا يوجد مخدومون في هذه المرحلة.
+                  </p>
+                ) : (
+                  attFilteredStudents.map((s: Student) => {
+                    const isAbsent = attMap[s.id] === 'absent';
+                    const isPreviouslyRecorded = previouslyRecordedIds.has(s.id);
+                    return (
+                      <div key={s.id} className="py-2.5 flex items-center justify-between gap-2.5 sm:gap-3">
+                        <div className="flex-1 min-w-0">
+                          <p className="font-bold text-sm text-[#2C1813] leading-snug break-words">
+                            {s.fullName}
+                          </p>
+                          <p className="text-[11px] text-[#755953] mt-0.5 flex flex-wrap items-center gap-x-2">
+                            <span>{s.grade}</span>
+                            {isPreviouslyRecorded && (
+                              <span className="text-emerald-700 font-bold">· مسجل مسبقا</span>
+                            )}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setAttMap((p) => ({ ...p, [s.id]: 'present' }))}
+                            aria-label={`حاضر - ${s.fullName}`}
+                            title="حاضر"
+                            className={`w-[38px] h-[38px] sm:w-10 sm:h-10 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
+                              !isAbsent
+                                ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
+                                : 'bg-[#FAF6EE] border-[#EAE0D5] text-emerald-700 hover:bg-emerald-50'
+                            }`}
+                          >
+                            <Check className="w-4 h-4 stroke-[2.5]" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAttMap((p) => ({ ...p, [s.id]: 'absent' }))}
+                            aria-label={`غائب - ${s.fullName}`}
+                            title="غائب"
+                            className={`w-[38px] h-[38px] sm:w-10 sm:h-10 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
+                              isAbsent
+                                ? 'bg-rose-600 border-rose-600 text-white shadow-xs'
+                                : 'bg-[#FAF6EE] border-rose-200 text-rose-600 hover:bg-rose-50'
+                            }`}
+                          >
+                            <X className="w-4 h-4 stroke-[2.5]" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
 
               <div className="flex justify-end gap-2">
@@ -556,8 +696,8 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={saving}
-                  className="px-5 py-2 rounded-xl bg-[#7A1523] text-white text-xs font-bold cursor-pointer"
+                  disabled={saving || attFilteredStudents.length === 0}
+                  className="px-5 py-2 rounded-xl bg-[#7A1523] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
                 >
                   {saving ? 'جاري الحفظ...' : 'حفظ كشف الحضور'}
                 </button>
@@ -569,20 +709,79 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
 
       {/* Quick Points Modal */}
       {showPointsModal && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl max-w-xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-extrabold text-[#2C1813]">تعديل النقاط السريع</h3>
-              <button type="button" onClick={() => setShowPointsModal(false)} className="cursor-pointer">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-xl mx-auto max-h-[90vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base sm:text-lg font-extrabold text-[#2C1813]">تعديل النقاط السريع</h3>
+              <button
+                type="button"
+                onClick={() => setShowPointsModal(false)}
+                className="p-1.5 rounded-xl hover:bg-[#FAF6EE] cursor-pointer shrink-0"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleSavePoints} className="space-y-4">
+            <form onSubmit={handleSavePoints} className="space-y-3.5">
+              {/* Saved Quick Action Presets (Strictly Empty Until User Saves) */}
+              {actionPresets.length === 0 ? (
+                <p className="text-[11px] text-[#755953] leading-relaxed">
+                  لا توجد قوالب محفوظة بعد — حدد خيار الحفظ بالأسفل لإضافة قالبك السريع الأول.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  <span className="block text-[11px] font-bold text-[#755953]">
+                    قوالبك السريعة المحفوظة (اضغط للتعبئة التلقائية):
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {actionPresets.map((preset) => {
+                      const isPenalty = preset.type === 'penalty';
+                      return (
+                        <div
+                          key={preset.id}
+                          className={`inline-flex items-center gap-1 rounded-full border pl-1.5 pr-3 py-1 text-xs font-bold max-w-full ${
+                            isPenalty
+                              ? 'bg-[#FDF2F4] border-[#7A1523]/25 text-[#7A1523]'
+                              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPtsMode(preset.type);
+                              setPtsAmount(preset.points);
+                              setPtsReason(preset.reason);
+                            }}
+                            className="inline-flex items-center gap-1.5 cursor-pointer text-right min-w-0"
+                          >
+                            <span className="font-mono tabular-nums shrink-0">
+                              {isPenalty ? `-${preset.points}` : `+${preset.points}`}
+                            </span>
+                            <span className="truncate max-w-[180px] sm:max-w-[220px]">
+                              {preset.reason}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingPresetId === preset.id}
+                            onClick={() => void handleDeletePreset(preset.id)}
+                            aria-label={`حذف القالب ${preset.reason}`}
+                            title="حذف القالب"
+                            className="p-0.5 rounded-full hover:bg-black/10 cursor-pointer shrink-0"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 <select
                   value={ptsMode}
                   onChange={(e) => setPtsMode(e.target.value as 'bonus' | 'penalty')}
-                  className="bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2 text-sm font-bold"
+                  className="w-full min-w-0 bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2 text-sm font-bold"
                 >
                   <option value="bonus">إضافة مكافأة (+)</option>
                   <option value="penalty">خصم نقاط (-)</option>
@@ -594,31 +793,43 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
                   required
                   value={ptsAmount}
                   onChange={(e) => setPtsAmount(Number(e.target.value))}
-                  className="bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2 text-sm font-mono"
+                  className="w-full min-w-0 bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2 text-sm font-mono"
                 />
               </div>
 
-              <input
-                type="text"
-                required
-                value={ptsReason}
-                onChange={(e) => setPtsReason(e.target.value)}
-                placeholder="سبب التعديل (إلزامي، مثال: حفظ مزمور الأسبوع)"
-                className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2.5 text-sm"
-              />
+              <div className="space-y-2">
+                <input
+                  type="text"
+                  required
+                  value={ptsReason}
+                  onChange={(e) => setPtsReason(e.target.value)}
+                  placeholder="سبب التعديل (إلزامي، مثال: حفظ مزمور الأسبوع)"
+                  className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2.5 text-sm"
+                />
+                <label className="flex items-center gap-2 text-xs font-bold text-[#755953] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={saveAsPreset}
+                    onChange={(e) => setSaveAsPreset(e.target.checked)}
+                    className="rounded accent-[#7A1523]"
+                  />
+                  <span>حفظ هذا السبب والدرجة كقالب سريع للمرات القادمة</span>
+                </label>
+              </div>
 
               <div className="max-h-60 overflow-y-auto border border-[#EAE0D5] rounded-2xl divide-y divide-[#EAE0D5] px-3">
                 {students.map((s) => (
-                  <label key={s.id} className="py-2 flex items-center justify-between text-xs cursor-pointer">
-                    <div className="flex items-center gap-2">
+                  <label key={s.id} className="py-2 flex items-center justify-between gap-2 text-xs cursor-pointer">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
                       <input
                         type="checkbox"
                         checked={ptsSelectedIds.includes(s.id)}
                         onChange={() => togglePointStudent(s.id)}
+                        className="shrink-0 accent-[#7A1523]"
                       />
-                      <span className="font-bold">{s.fullName}</span>
+                      <span className="font-bold break-words">{s.fullName}</span>
                     </div>
-                    <span className="font-mono tabular-nums text-[#755953]">{s.points} نقطة</span>
+                    <span className="font-mono tabular-nums text-[#755953] shrink-0">{s.points} نقطة</span>
                   </label>
                 ))}
               </div>
@@ -637,11 +848,15 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
 
       {/* Excel Export Modal */}
       {showExportModal && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl max-w-md w-full p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-extrabold text-[#2C1813]">تصدير تقرير الحضور (Excel)</h3>
-              <button type="button" onClick={() => setShowExportModal(false)} className="cursor-pointer">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-md mx-auto overflow-x-hidden p-4 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base sm:text-lg font-extrabold text-[#2C1813]">تصدير تقرير الحضور (Excel)</h3>
+              <button
+                type="button"
+                onClick={() => setShowExportModal(false)}
+                className="p-1.5 rounded-xl hover:bg-[#FAF6EE] cursor-pointer shrink-0"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -682,11 +897,15 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
 
       {/* Create Announcement Modal */}
       {showAnnouncementModal && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl max-w-lg w-full p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-extrabold text-[#2C1813]">نشر إعلان جديد للفصل</h3>
-              <button type="button" onClick={() => setShowAnnouncementModal(false)} className="cursor-pointer">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-lg mx-auto overflow-x-hidden p-4 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base sm:text-lg font-extrabold text-[#2C1813]">نشر إعلان جديد للفصل</h3>
+              <button
+                type="button"
+                onClick={() => setShowAnnouncementModal(false)}
+                className="p-1.5 rounded-xl hover:bg-[#FAF6EE] cursor-pointer shrink-0"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -707,7 +926,7 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
                 placeholder="تفاصيل الإعلان..."
                 className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2.5 text-sm"
               />
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <select
                   value={annForm.target}
                   onChange={(e) => setAnnForm({ ...annForm, target: e.target.value as AnnouncementTarget })}

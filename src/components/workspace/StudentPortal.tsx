@@ -152,7 +152,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
             </div>
 
             {/* 300-Point Golden Shield Progress */}
-            <div className="bg-[#620F1B] border border-[#D4AF37]/40 rounded-2xl p-5 min-w-[270px]">
+            <div className="bg-[#620F1B] border border-[#D4AF37]/40 rounded-2xl p-4 sm:p-5 w-full lg:w-[290px] shrink-0">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold text-[#FBF2D8] flex items-center gap-1.5">
                   <Shield className="w-4 h-4 text-[#D4AF37]" />

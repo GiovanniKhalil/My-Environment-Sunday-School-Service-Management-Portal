@@ -22,6 +22,7 @@ import {
   auth,
   db,
   ensureAnonymousFirebaseAuth,
+  ensureSilentCloudSessionReady,
   handleFirestoreError,
   OperationType,
   signInOwnerWithGoogle,
@@ -29,6 +30,7 @@ import {
 } from '../firebase';
 import type {
   AccountStatus,
+  ActionPreset,
   ActiveSession,
   Announcement,
   AnnouncementTarget,
@@ -369,6 +371,7 @@ export async function loginOwnerWithUsernamePasswordInFirestore(
     throw new Error('يرجى إدخال اسم المستخدم وكلمة المرور لصاحب المنصة.');
   }
 
+  await ensureSilentCloudSessionReady();
   await ensureAnonymousFirebaseAuth();
 
   let credsDoc: OwnerCredentialsDoc | null = null;
@@ -385,7 +388,7 @@ export async function loginOwnerWithUsernamePasswordInFirestore(
     handleFirestoreError(err, OperationType.GET, 'system_config/owner_credentials');
   }
 
-  if (!credsDoc || credsDoc.username.toLowerCase() !== cleanUser.toLowerCase()) {
+  if (!credsDoc || credsDoc.username !== cleanUser) {
     throw new Error('اسم المستخدم أو كلمة المرور غير صحيحة.');
   }
 
@@ -522,6 +525,7 @@ export async function loginWithCredentials(
     throw new Error('يرجى إدخال اسم المستخدم وكلمة المرور.');
   }
 
+  await ensureSilentCloudSessionReady();
   const fbUser = await ensureAnonymousFirebaseAuth();
   const loginKey = toLoginKey(cleanUsername);
   const dirRef = doc(db, 'loginDirectory', loginKey);
@@ -538,7 +542,7 @@ export async function loginWithCredentials(
     handleFirestoreError(err, OperationType.GET, `loginDirectory/${loginKey}`);
   }
 
-  if (!entry || !entry.passwordHash || !entry.salt) {
+  if (!entry || entry.username !== cleanUsername || !entry.passwordHash || !entry.salt) {
     throw new Error('بيانات الدخول غير صحيحة أو لم يتم تعيين كلمة مرور للحساب بعد.');
   }
 
@@ -621,6 +625,40 @@ export async function loginWithCredentials(
     ]);
     if (gSnap.exists()) gUserData = gSnap.data() as Record<string, unknown>;
     if (pSnap.exists()) privData = pSnap.data() as Record<string, unknown>;
+
+    // Sync any post-phone-reset credential changes into globalUsers, private/info, and workspace account
+    const needsPostResetSync =
+      (Object.keys(gUserData).length > 0 &&
+        Boolean(gUserData.mustChangePassword) !== Boolean(entry.mustChangePassword)) ||
+      (privData &&
+        (String(privData.passwordHash || '') !== entry.passwordHash ||
+          String(privData.salt || '') !== entry.salt));
+    if (needsPostResetSync) {
+      const syncBatch = writeBatch(db);
+      syncBatch.update(doc(db, 'globalUsers', entry.userId), {
+        mustChangePassword: entry.mustChangePassword,
+        updatedAt: nowIso,
+      });
+      if (privData) {
+        syncBatch.update(doc(db, 'globalUsers', entry.userId, 'private', 'info'), {
+          salt: entry.salt,
+          passwordHash: entry.passwordHash,
+          mustChangePassword: entry.mustChangePassword,
+        });
+      }
+      if (entry.workspaceId && entry.linkedProfileId) {
+        syncBatch.update(
+          doc(db, 'workspaces', entry.workspaceId, 'accounts', `acc_${entry.linkedProfileId}`),
+          {
+            passwordHash: entry.passwordHash,
+            mustChangePassword: entry.mustChangePassword,
+            updatedAt: nowIso,
+          }
+        );
+      }
+      await syncBatch.commit().catch(() => {});
+      gUserData = { ...gUserData, mustChangePassword: entry.mustChangePassword };
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, `globalUsers/${entry.userId}`);
   }
@@ -807,6 +845,7 @@ export async function resetPasswordWithPhoneInFirestore(
     throw new Error('يرجى إدخال اسم المستخدم ورقم الهاتف وكلمة مرور جديدة (6 أحرف فأكثر).');
   }
 
+  await ensureSilentCloudSessionReady();
   await ensureAnonymousFirebaseAuth();
   const loginKey = toLoginKey(cleanUsername);
   const dirRef = doc(db, 'loginDirectory', loginKey);
@@ -823,7 +862,9 @@ export async function resetPasswordWithPhoneInFirestore(
     handleFirestoreError(err, OperationType.GET, `loginDirectory/${loginKey}`);
   }
 
-  if (!entry) throw new Error('لم يتم العثور على الحساب.');
+  if (!entry || entry.username !== cleanUsername) {
+    throw new Error('لم يتم العثور على حساب مطابق لاسم المستخدم.');
+  }
 
   const phoneProof = await sha256Hex(`${entry.salt}:${cleanPhone}:phone-proof`);
   const phoneProofVerifierAttempt = await sha256Hex(phoneProof);
@@ -925,6 +966,7 @@ export async function changeOwnPasswordInFirestore(
       batch.update(
         doc(db, 'workspaces', currentUser.workspaceId, 'accounts', `acc_${currentUser.linkedProfileId}`),
         {
+          passwordHash: creds.passwordHash,
           mustChangePassword: false,
           updatedAt: nowIso,
         }
@@ -1307,6 +1349,7 @@ export async function createWorkspaceInFirestore(payload: {
     studentCount: 0,
     servantCount: 1,
     customGroupIds: [],
+    actionPresets: [],
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -1336,6 +1379,7 @@ export async function createWorkspaceInFirestore(payload: {
     linkedProfileId: headServantId,
     mustChangePassword: true,
     isActive: true,
+    passwordHash: creds.passwordHash,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -2099,6 +2143,7 @@ export async function addStudentInFirestore(
     linkedProfileId: stuId,
     mustChangePassword: true,
     isActive: true,
+    passwordHash: creds.passwordHash,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -2253,6 +2298,7 @@ export async function importStudentsInFirestore(
       linkedProfileId: stuId,
       mustChangePassword: true,
       isActive: true,
+      passwordHash: creds.passwordHash,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
@@ -2829,6 +2875,7 @@ export async function addServantInFirestore(
     linkedProfileId: srvId,
     mustChangePassword: true,
     isActive: true,
+    passwordHash: creds.passwordHash,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -3482,6 +3529,7 @@ export async function resetWorkspaceAccountPasswordInFirestore(
       updatedAt: nowIso,
     });
     batch.update(doc(db, 'workspaces', workspaceId, 'accounts', account.id), {
+      passwordHash: creds.passwordHash,
       mustChangePassword: true,
       updatedAt: nowIso,
     });
@@ -4013,5 +4061,26 @@ export async function deleteCustomGroupInFirestore(
     await commitBatchOps(ops);
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `environmentChat/${channel.id}`);
+  }
+}
+
+export async function updateWorkspaceActionPresetsInFirestore(
+  workspaceId: string,
+  actionPresets: ActionPreset[]
+): Promise<void> {
+  const sanitized = actionPresets.slice(0, 30).map((p) => ({
+    id: String(p.id || sanitizeId('preset')),
+    type: p.type === 'penalty' ? ('penalty' as const) : ('bonus' as const),
+    points: Math.max(1, Number(p.points) || 1),
+    reason: String(p.reason || '').trim(),
+  }));
+
+  try {
+    await updateDoc(doc(db, 'workspaces', workspaceId), {
+      actionPresets: sanitized,
+      updatedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `workspaces/${workspaceId}`);
   }
 }

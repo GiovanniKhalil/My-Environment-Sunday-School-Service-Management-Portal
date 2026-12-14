@@ -20,6 +20,7 @@
         "studentCount": { "type": "number" },
         "servantCount": { "type": "number" },
         "customGroupIds": { "type": "array" },
+        "actionPresets": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
         "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
@@ -145,6 +146,7 @@
         "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
         "phone": { "type": "string", "maxLength": 32 },
         "linkedProfileId": { "type": "string", "maxLength": 128 },
+        "passwordHash": { "type": "string", "maxLength": 128 },
         "mustChangePassword": { "type": "boolean" },
         "isActive": { "type": "boolean" },
         "createdAt": { "type": "string", "maxLength": 64 },

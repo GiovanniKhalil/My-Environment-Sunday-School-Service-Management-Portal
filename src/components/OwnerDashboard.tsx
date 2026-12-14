@@ -296,8 +296,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       {/* Top Bar */}
       <header className="sticky top-0 z-30 bg-[#FFFDF9]/95 backdrop-blur-xs border-b border-[#EAE0D5]">
         {/* Row 1: Brand + Primary Actions (and inline nav only on xl >= 1280px) */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <img
               src={DEFAULT_PLATFORM_EMBLEM}
               alt="شعار المنصة"
@@ -348,14 +348,14 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               title="تسجيل الخروج"
             >
               <LogOut className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">خروج</span>
+              <span>خروج</span>
             </button>
           </div>
         </div>
 
         {/* Row 2: Dedicated Sub-Bar (< xl / < 1280px, including mobile, tablet & split-screen) */}
         <nav className="flex xl:hidden border-t border-[#EAE0D5] bg-[#FAF6EE]/95">
-          <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 py-2 flex items-center gap-2 sm:gap-3 overflow-x-auto no-scrollbar">
+          <div className="max-w-7xl mx-auto w-full px-3 sm:px-6 py-2 flex items-center gap-2 sm:gap-3 overflow-x-auto no-scrollbar">
             {[
               { key: 'workspaces' as const, label: `الفصول (${workspaces.length})` },
               { key: 'requests' as const, label: `الطلبات (${pendingApplicants.length})` },
@@ -379,7 +379,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
         </nav>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <main className="max-w-7xl mx-auto px-3 sm:px-6 py-6 sm:py-8 space-y-6">
         {bannerMsg && (
           <div className="px-5 py-3.5 rounded-2xl bg-[#FBF2D8] border border-[#D4AF37]/40 text-sm font-semibold text-[#2C1813] flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
@@ -689,8 +689,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
       {/* Workspace Creation Wizard Modal */}
       {showWizard && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 sm:p-8">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-2xl mx-auto max-h-[92vh] overflow-y-auto overflow-x-hidden p-4 sm:p-8">
             <div className="flex items-center justify-between mb-6">
               <div>
                 <h2 className="text-xl font-extrabold text-[#2C1813]">
@@ -852,8 +852,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
       {/* Delete Workspace Confirmation Modal */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl max-w-md w-full p-6 space-y-4">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-md mx-auto overflow-x-hidden p-5 sm:p-6 space-y-4">
             <h3 className="text-lg font-extrabold text-[#7A1523]">تأكيد حذف مساحة الخدمة</h3>
             <p className="text-sm text-[#755953] leading-relaxed">
               هل أنت متأكد من حذف «{deleteTarget.className}» ({deleteTarget.churchName})؟ سيتم حذف كافة المخدومين والخدام والجداول المرتبطة بهذه الغرفة نهائياً.

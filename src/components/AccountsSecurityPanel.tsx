@@ -635,8 +635,8 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
 
       {/* Add Account Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-lg mx-auto p-4 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-lg font-extrabold text-[#2C1813]">
@@ -792,8 +792,8 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
 
       {/* Edit Account Modal */}
       {editAccountTarget && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-[95vw] max-w-lg p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-lg mx-auto p-4 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto overflow-x-hidden">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-base sm:text-lg font-extrabold text-[#2C1813] truncate">

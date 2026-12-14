@@ -17,6 +17,13 @@ export interface WorkspaceStage {
   name: string;
 }
 
+export interface ActionPreset {
+  id: string;
+  type: 'bonus' | 'penalty';
+  points: number;
+  reason: string;
+}
+
 export interface Workspace {
   id: string;
   churchName: string;
@@ -33,6 +40,7 @@ export interface Workspace {
   studentCount: number;
   servantCount: number;
   customGroupIds?: string[];
+  actionPresets?: ActionPreset[];
   createdAt: string;
   updatedAt: string;
 }
@@ -145,6 +153,7 @@ export interface WorkspaceAccount {
   fullName: string;
   phone: string;
   linkedProfileId: string;
+  passwordHash?: string;
   mustChangePassword: boolean;
   isActive: boolean;
   createdAt: string;

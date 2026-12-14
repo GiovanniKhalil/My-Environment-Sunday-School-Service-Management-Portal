@@ -801,9 +801,9 @@ export const UnifiedChatHub: React.FC<UnifiedChatHubProps> = ({
 
       {/* Create Custom Group Modal (Environment Owner Only) */}
       {showCreateGroup && isOwner && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="px-6 py-4 border-b border-[#EAE0D5] bg-[#FAF6EE] flex items-center justify-between gap-3">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-xl mx-auto max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="px-4 sm:px-6 py-4 border-b border-[#EAE0D5] bg-[#FAF6EE] flex items-center justify-between gap-3">
               <div>
                 <h3 className="font-bold text-base text-[#2C1813]">إنشاء مجموعة مخصصة جديدة</h3>
                 <p className="text-xs text-[#755953] mt-0.5">
@@ -813,14 +813,14 @@ export const UnifiedChatHub: React.FC<UnifiedChatHubProps> = ({
               <button
                 type="button"
                 onClick={() => setShowCreateGroup(false)}
-                className="w-8 h-8 rounded-xl bg-[#FFFDF9] border border-[#EAE0D5] flex items-center justify-center text-[#755953] hover:text-[#2C1813] cursor-pointer"
+                className="w-8 h-8 rounded-xl bg-[#FFFDF9] border border-[#EAE0D5] flex items-center justify-center text-[#755953] hover:text-[#2C1813] cursor-pointer shrink-0"
                 aria-label="إغلاق"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateGroup} className="flex-1 overflow-y-auto p-6 space-y-5">
+            <form onSubmit={handleCreateGroup} className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-5">
               {groupModalError && (
                 <div className="px-4 py-2.5 rounded-xl bg-[#FDF2F4] border border-[#7A1523]/25 text-xs font-semibold text-[#7A1523]">
                   {groupModalError}
@@ -943,26 +943,26 @@ export const UnifiedChatHub: React.FC<UnifiedChatHubProps> = ({
 
       {/* Manage Group Members, Rename & Delete Modal (Environment Owner Only) */}
       {showManageGroup && isOwner && activeChannel && activeIsCustomGroup && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="px-6 py-4 border-b border-[#EAE0D5] bg-[#FAF6EE] flex items-center justify-between gap-3">
-              <div>
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-xl mx-auto max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="px-4 sm:px-6 py-4 border-b border-[#EAE0D5] bg-[#FAF6EE] flex items-center justify-between gap-3">
+              <div className="min-w-0">
                 <h3 className="font-bold text-base text-[#2C1813]">إدارة أعضاء المجموعة</h3>
-                <p className="text-xs text-[#755953] mt-0.5 truncate max-w-md">
+                <p className="text-xs text-[#755953] mt-0.5 truncate max-w-full">
                   {activeChannel.title}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowManageGroup(false)}
-                className="w-8 h-8 rounded-xl bg-[#FFFDF9] border border-[#EAE0D5] flex items-center justify-center text-[#755953] hover:text-[#2C1813] cursor-pointer"
+                className="w-8 h-8 rounded-xl bg-[#FFFDF9] border border-[#EAE0D5] flex items-center justify-center text-[#755953] hover:text-[#2C1813] cursor-pointer shrink-0"
                 aria-label="إغلاق"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 space-y-6">
+            <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-6">
               {manageError && (
                 <div className="px-4 py-2.5 rounded-xl bg-[#FDF2F4] border border-[#7A1523]/25 text-xs font-semibold text-[#7A1523]">
                   {manageError}

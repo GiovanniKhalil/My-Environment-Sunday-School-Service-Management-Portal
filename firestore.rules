@@ -230,7 +230,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'churchName', 'className', 'stageConfig', 'grades', 'stages', 'logoUrl',
           'verse', 'status', 'headServantId', 'headServantName', 'ownerUid',
-          'studentCount', 'servantCount', 'customGroupIds', 'createdAt', 'updatedAt'
+          'studentCount', 'servantCount', 'customGroupIds', 'actionPresets', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         data.churchName is string && data.churchName.size() >= 1 && data.churchName.size() <= 160 &&
@@ -248,6 +248,7 @@ service cloud.firestore {
         (!('studentCount' in data) || (data.studentCount is number && data.studentCount >= 0)) &&
         (!('servantCount' in data) || (data.servantCount is number && data.servantCount >= 0)) &&
         (!('customGroupIds' in data) || (data.customGroupIds is list && data.customGroupIds.size() <= 100 && (data.customGroupIds.size() == 0 || data.customGroupIds[0] is string))) &&
+        (!('actionPresets' in data) || (data.actionPresets is list && data.actionPresets.size() <= 30 && (data.actionPresets.size() == 0 || data.actionPresets[0] is map))) &&
         (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
@@ -274,7 +275,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'workspaceId', 'username', 'role', 'fullName', 'phone',
-          'linkedProfileId', 'mustChangePassword', 'isActive', 'createdAt', 'updatedAt'
+          'linkedProfileId', 'mustChangePassword', 'isActive', 'passwordHash', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         data.workspaceId == workspaceId &&
@@ -286,6 +287,7 @@ service cloud.firestore {
         data.isActive is bool &&
         data.createdAt is string && data.createdAt.size() <= 64 &&
         (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() <= 128)) &&
         (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
@@ -868,7 +870,7 @@ service cloud.firestore {
           incoming().status == existing().status &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'churchName', 'className', 'stageConfig', 'grades', 'stages', 'logoUrl',
-            'verse', 'headServantId', 'headServantName', 'studentCount', 'servantCount', 'updatedAt'
+            'verse', 'headServantId', 'headServantName', 'studentCount', 'servantCount', 'actionPresets', 'updatedAt'
           ])
         ) ||
         (
@@ -878,7 +880,7 @@ service cloud.firestore {
           incoming().ownerUid == existing().ownerUid &&
           incoming().createdAt == existing().createdAt &&
           incoming().status == existing().status &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['studentCount', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['studentCount', 'actionPresets', 'updatedAt'])
         )
       );
       allow delete: if isEnvironmentOwner() && isValidId(workspaceId);
@@ -949,7 +951,7 @@ service cloud.firestore {
               incoming().workspaceId == existing().workspaceId &&
               incoming().createdAt == existing().createdAt &&
               incoming().diff(existing()).affectedKeys().hasOnly([
-                'username', 'fullName', 'phone', 'role', 'mustChangePassword', 'isActive', 'updatedAt'
+                'username', 'fullName', 'phone', 'role', 'mustChangePassword', 'isActive', 'passwordHash', 'updatedAt'
               ])
             ) ||
             (
@@ -974,7 +976,7 @@ service cloud.firestore {
               incoming().role == existing().role &&
               incoming().linkedProfileId == existing().linkedProfileId &&
               incoming().createdAt == existing().createdAt &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'mustChangePassword', 'updatedAt'])
+              incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'mustChangePassword', 'passwordHash', 'updatedAt'])
             )
           );
         allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(accountId) && (

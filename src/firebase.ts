@@ -97,15 +97,45 @@ export async function signInOwnerWithGoogle(): Promise<{
   return { user: cred.user, idToken, email: cred.user.email };
 }
 
+let pendingAnonPromise: Promise<User> | null = null;
+let pendingReadyPromise: Promise<boolean> | null = null;
+
 export async function ensureAnonymousFirebaseAuth(): Promise<User> {
+  if (typeof auth.authStateReady === 'function') {
+    await auth.authStateReady().catch(() => {});
+  }
   if (auth.currentUser && !auth.currentUser.isAnonymous) {
     await signOut(auth);
   }
   if (auth.currentUser && auth.currentUser.isAnonymous) {
     return auth.currentUser;
   }
-  const res = await signInAnonymously(auth);
-  return res.user;
+  if (!pendingAnonPromise) {
+    pendingAnonPromise = signInAnonymously(auth)
+      .then((res) => res.user)
+      .finally(() => {
+        pendingAnonPromise = null;
+      });
+  }
+  return pendingAnonPromise;
+}
+
+export async function ensureSilentCloudSessionReady(): Promise<boolean> {
+  if (!pendingReadyPromise) {
+    pendingReadyPromise = (async () => {
+      if (typeof auth.authStateReady === 'function') {
+        await auth.authStateReady().catch(() => {});
+      }
+      if (!auth.currentUser) {
+        await ensureAnonymousFirebaseAuth().catch(() => null);
+      }
+      const connected = await testConnection().catch(() => true);
+      return connected;
+    })().finally(() => {
+      pendingReadyPromise = null;
+    });
+  }
+  return pendingReadyPromise;
 }
 
 export async function getCurrentOwnerFirebaseIdToken(): Promise<string | null> {

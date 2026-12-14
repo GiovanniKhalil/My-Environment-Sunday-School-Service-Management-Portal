@@ -1147,9 +1147,9 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
 
       {/* Multi-Select Student Assignment Modal */}
       {assignModalServant && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="px-6 py-5 border-b border-[#EAE0D5] flex items-center justify-between gap-3">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-2xl mx-auto max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="px-4 sm:px-6 py-4 sm:py-5 border-b border-[#EAE0D5] flex items-center justify-between gap-3">
               <div>
                 <h3 className="text-lg font-extrabold text-[#2C1813]">
                   تعديل المكلفين — {assignModalServant.fullName}
@@ -1171,9 +1171,9 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
               </button>
             </div>
 
-            <div className="p-5 space-y-3 border-b border-[#EAE0D5] bg-[#FAF6EE]/60">
+            <div className="p-4 sm:p-5 space-y-3 border-b border-[#EAE0D5] bg-[#FAF6EE]/60">
               <div className="flex flex-wrap items-center gap-2.5">
-                <div className="relative flex-1 min-w-[200px]">
+                <div className="relative flex-1 min-w-[180px]">
                   <Search className="w-4 h-4 text-[#755953] absolute right-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
@@ -1313,8 +1313,8 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
 
       {/* Confirm Reset Statuses Modal */}
       {showResetConfirm && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl max-w-md w-full p-6 space-y-4">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-md mx-auto p-4 sm:p-6 space-y-4 overflow-x-hidden">
             <h3 className="text-lg font-extrabold text-[#2C1813]">تصفير حالات المتابعة لأسبوع جديد</h3>
             <p className="text-sm text-[#755953] leading-relaxed">
               سيتم إعادة ضبط حالة الافتقاد لجميع المخدومين إلى «في الانتظار» لبدء متابعة الأسبوع الجديد، مع الإبقاء على توزيع المخدومين الثابت على خدامهم دون حذف.
@@ -1342,10 +1342,10 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
 
       {/* Rich Multi-Card Weekly Service Schedule Modal */}
       {showScheduleModal && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-5xl mx-auto max-h-[92vh] flex flex-col overflow-hidden">
             {/* Modal Header */}
-            <div className="px-6 py-4 border-b border-[#EAE0D5] bg-[#FAF6EE] flex items-center justify-between gap-3">
+            <div className="px-4 sm:px-6 py-4 border-b border-[#EAE0D5] bg-[#FAF6EE] flex items-center justify-between gap-3">
               <div>
                 <h3 className="text-lg font-extrabold text-[#2C1813]">
                   {schForm.id ? 'تعديل أسبوع في الجدول' : 'إضافة أسبوع جديد في الجدول'}
@@ -1363,7 +1363,7 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
               </button>
             </div>
 
-            <form onSubmit={handleSaveSchedule} className="overflow-y-auto p-6 space-y-6">
+            <form onSubmit={handleSaveSchedule} className="overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-6">
               {/* 1. Date Picker + Live Arabic Date Label */}
               <div className="p-4 rounded-2xl bg-[#FAF6EE] border border-[#EAE0D5] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="sm:w-64">

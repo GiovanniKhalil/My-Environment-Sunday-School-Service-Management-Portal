@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import type { SessionUser, Workspace } from './types';
 import { DEFAULT_PLATFORM_EMBLEM } from './utils/api';
-import { auth, testConnection } from './firebase';
+import {
+  auth,
+  ensureAnonymousFirebaseAuth,
+  ensureSilentCloudSessionReady,
+} from './firebase';
 import {
   logoutFromFirestore,
   OWNER_EMAIL,
@@ -22,12 +26,20 @@ export default function App() {
 
   useEffect(() => {
     let mounted = true;
-    void testConnection();
+    void ensureSilentCloudSessionReady();
 
     const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
       void (async () => {
         try {
-          const { user, workspace } = await restoreSessionFromFirebaseAuth(fbUser);
+          let activeFbUser = fbUser;
+          if (!activeFbUser) {
+            try {
+              activeFbUser = await ensureAnonymousFirebaseAuth();
+            } catch {
+              activeFbUser = null;
+            }
+          }
+          const { user, workspace } = await restoreSessionFromFirebaseAuth(activeFbUser);
           if (!mounted) return;
           setCurrentUser(user);
           setActiveWorkspace(workspace);

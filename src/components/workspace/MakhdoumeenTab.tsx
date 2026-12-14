@@ -249,7 +249,7 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
       {/* Toolbar */}
       <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3 flex-1">
-          <div className="relative flex-1 min-w-[210px]">
+          <div className="relative flex-1 min-w-[180px]">
             <Search className="w-4 h-4 text-[#755953] absolute right-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -403,10 +403,10 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
         )}
       </div>
 
-      {/* Student Detail Drawer */}
+      {/* Student Detail Modal */}
       {selectedStudent && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex justify-end">
-          <div className="bg-[#FFFDF9] border-r border-[#EAE0D5] w-full max-w-xl h-full overflow-y-auto p-6 space-y-5">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-xl mx-auto max-h-[90vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-5">
             <div className="flex items-center justify-between pb-4 border-b border-[#EAE0D5]">
               <h3 className="text-lg font-extrabold text-[#2C1813]">ملف المخدوم التفصيلي</h3>
               <button
@@ -607,8 +607,8 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
 
       {/* Add Student Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-lg mx-auto max-h-[90vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-extrabold text-[#2C1813]">إضافة مخدوم جديد</h3>
               <button type="button" onClick={() => setShowAddModal(false)} className="cursor-pointer">
@@ -624,7 +624,7 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
                 placeholder="الاسم الكامل للمخدوم"
                 className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2.5 text-sm"
               />
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <select
                   value={addForm.grade}
                   onChange={(e) => setAddForm({ ...addForm, grade: e.target.value })}
@@ -643,7 +643,7 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
                   <option value="أنثى">أنثى</option>
                 </select>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <input
                   type="date"
                   value={addForm.birthDate}
@@ -666,7 +666,7 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
                 placeholder="العنوان"
                 className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2.5 text-sm"
               />
-              <div className="grid grid-cols-2 gap-3 pt-2 border-t border-[#EAE0D5]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#EAE0D5]">
                 <input
                   type="text"
                   dir="ltr"
@@ -697,8 +697,8 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
 
       {/* Excel/CSV Importer Modal */}
       {showImportModal && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-2xl mx-auto max-h-[90vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-extrabold text-[#2C1813]">استيراد المخدومين من Excel / CSV</h3>
               <button type="button" onClick={() => setShowImportModal(false)} className="cursor-pointer">
@@ -743,8 +743,8 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
 
       {/* Leadership Batch Tools Modal */}
       {showBatchModal && isAdmin && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl max-w-md w-full p-6 space-y-4">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-md mx-auto max-h-[90vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-extrabold text-[#2C1813]">أدوات الإدارة الجماعية</h3>
               <button type="button" onClick={() => setShowBatchModal(false)} className="cursor-pointer">

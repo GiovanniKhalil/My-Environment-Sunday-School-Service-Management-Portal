@@ -62,34 +62,35 @@ export const ApplicantPortal: React.FC<ApplicantPortalProps> = ({
   return (
     <div className="min-h-screen bg-[#FAF7F2] text-[#2C1813]">
       <header className="sticky top-0 z-30 bg-[#FFFDF9]/95 backdrop-blur-xs border-b border-[#EAE0D5]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6">
-          <div className="flex items-center gap-3">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-3 sm:gap-6">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <img
               src={DEFAULT_PLATFORM_EMBLEM}
               alt="شعار المنصة"
-              className="w-9 h-9 rounded-xl object-cover border border-[#EAE0D5]"
+              className="w-9 h-9 rounded-xl object-cover border border-[#EAE0D5] shrink-0"
             />
-            <span className="font-extrabold text-base text-[#2C1813] whitespace-nowrap">
+            <span className="font-extrabold text-sm sm:text-base text-[#2C1813] truncate">
               بوابة طلب خدمة جديد
             </span>
           </div>
 
-          <div className="text-xs text-[#755953] hidden sm:block">
+          <div className="text-xs text-[#755953] hidden sm:block truncate">
             أهلاً {user.fullName} · {user.proposedChurchName || 'طلب خدمة'}
           </div>
 
           <button
             type="button"
             onClick={onLogout}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#EAE0D5] hover:bg-[#FAF6EE] text-xs font-bold text-[#7A1523] cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl border border-[#EAE0D5] hover:bg-[#FAF6EE] text-xs font-bold text-[#7A1523] cursor-pointer whitespace-nowrap shrink-0"
           >
-            <LogOut className="w-4 h-4" />
-            تسجيل الخروج
+            <LogOut className="w-4 h-4 shrink-0" />
+            <span className="hidden sm:inline">تسجيل الخروج</span>
+            <span className="sm:hidden">خروج</span>
           </button>
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-6 sm:py-8 space-y-6">
         {isActivated && (
           <section className="bg-emerald-50 border border-emerald-200 rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
@@ -136,7 +137,7 @@ export const ApplicantPortal: React.FC<ApplicantPortalProps> = ({
             )}
           </div>
 
-          <div className="bg-[#FAF6EE] border border-[#EAE0D5] rounded-2xl p-5 min-w-[260px]">
+          <div className="bg-[#FAF6EE] border border-[#EAE0D5] rounded-2xl p-5 w-full lg:w-[280px] shrink-0">
             <div className="flex items-center gap-2 text-xs font-bold text-[#7A1523] mb-2">
               <Sparkles className="w-4 h-4" />
               <span>الخطوة التالية</span>

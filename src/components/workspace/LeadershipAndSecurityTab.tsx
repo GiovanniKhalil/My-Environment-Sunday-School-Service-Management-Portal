@@ -517,8 +517,8 @@ export const LeadershipAndSecurityTab: React.FC<LeadershipAndSecurityTabProps> =
 
       {/* Add Servant Modal */}
       {showAddServant && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl max-w-lg w-full p-6 space-y-4">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-lg mx-auto max-h-[90vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-extrabold text-[#2C1813]">إضافة خادم جديد</h3>
               <button type="button" onClick={() => setShowAddServant(false)} className="cursor-pointer">
@@ -534,7 +534,7 @@ export const LeadershipAndSecurityTab: React.FC<LeadershipAndSecurityTabProps> =
                 placeholder="الاسم الكامل للخادم"
                 className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2.5 text-sm"
               />
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <select
                   value={newServantForm.role}
                   onChange={(e) =>
@@ -563,7 +563,7 @@ export const LeadershipAndSecurityTab: React.FC<LeadershipAndSecurityTabProps> =
                 placeholder="رقم الهاتف"
                 className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2.5 text-sm font-mono text-left"
               />
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <input
                   type="text"
                   required
@@ -595,8 +595,8 @@ export const LeadershipAndSecurityTab: React.FC<LeadershipAndSecurityTabProps> =
 
       {/* Edit Servant Self-Profile Modal */}
       {editingServant && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl max-w-md w-full p-6 space-y-4">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-md mx-auto max-h-[90vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-extrabold text-[#2C1813]">تعديل ملف الخادم</h3>
               <button type="button" onClick={() => setEditingServant(null)} className="cursor-pointer">

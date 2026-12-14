@@ -29,7 +29,7 @@ interface LoginPortalProps {
 }
 
 export const LoginPortal: React.FC<LoginPortalProps> = ({
-  ownerEmail,
+  ownerEmail: _ownerEmail,
   onAuthenticated,
 }) => {
   const [username, setUsername] = useState('');
@@ -139,14 +139,14 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
     <div className="min-h-screen bg-[#FAF7F2] text-[#2C1813] flex flex-col">
       {/* Clean 3-Zone Top Bar */}
       <header className="border-b border-[#EAE0D5] bg-[#FFFDF9]/95 backdrop-blur-xs sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6">
-          <div className="flex items-center gap-3 shrink-0">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-6">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <img
               src={DEFAULT_PLATFORM_EMBLEM}
               alt="شعار منصة مدارس الأحد"
-              className="w-9 h-9 rounded-xl object-cover border border-[#EAE0D5]"
+              className="w-9 h-9 rounded-xl object-cover border border-[#EAE0D5] shrink-0"
             />
-            <span className="font-extrabold text-xs sm:text-lg text-[#2C1813] whitespace-nowrap">
+            <span className="font-extrabold text-xs sm:text-lg text-[#2C1813] truncate">
               <span className="sm:hidden">خدمات مدارس الأحد</span>
               <span className="hidden sm:inline">منصة خدمات مدارس الأحد</span>
             </span>
@@ -180,7 +180,7 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
       </header>
 
       {/* Main Split Hero + Login Portal */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 lg:py-12">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-6 sm:py-8 lg:py-12">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
           {/* Editorial Sanctuary Visual & Pitch */}
           <section className="lg:col-span-7 flex flex-col justify-between bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl overflow-hidden">
@@ -330,13 +330,13 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
 
             {/* Environment Owner Access */}
             <div id="architecture" className="mt-8 pt-6 border-t border-[#EAE0D5] space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-[#755953] flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-[#A46714]" />
+                  <ShieldCheck className="w-4 h-4 text-[#A46714] shrink-0" />
                   دخول صاحب الـ Environment
                 </span>
-                <span className="text-[11px] font-mono text-[#755953] truncate max-w-[180px]">
-                  {ownerEmail}
+                <span className="text-[11px] font-bold text-[#755953] shrink-0">
+                  مصادقة Google المعتمدة
                 </span>
               </div>
 
@@ -358,8 +358,8 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
 
       {/* Register Applicant Modal */}
       {showRegisterModal && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl max-w-xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-xl mx-auto max-h-[90vh] overflow-y-auto overflow-x-hidden p-4 sm:p-8">
             <div className="flex items-center justify-between mb-5">
               <div>
                 <h3 className="text-lg font-extrabold text-[#2C1813]">طلب إنشاء نظام لفصلك</h3>
@@ -505,8 +505,8 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
 
       {/* Phone-Verified Self-Service Password Reset Modal */}
       {showResetModal && (
-        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl max-w-md w-full p-6 sm:p-8">
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-md mx-auto overflow-x-hidden p-4 sm:p-8">
             <div className="flex items-center justify-between mb-5">
               <h3 className="text-lg font-extrabold text-[#2C1813]">استعادة كلمة المرور</h3>
               <button
