@@ -17,6 +17,7 @@ import { MakhdoumeenTab } from './MakhdoumeenTab';
 import { SchedulesAndVisitationTab } from './SchedulesAndVisitationTab';
 import { LeadershipAndSecurityTab } from './LeadershipAndSecurityTab';
 import { UnifiedChatHub } from '../UnifiedChatHub';
+import { PasswordInput } from '../PasswordInput';
 
 interface WorkspaceShellProps {
   workspace: Workspace;
@@ -283,26 +284,22 @@ export const WorkspaceShell: React.FC<WorkspaceShellProps> = ({
             <form onSubmit={handleForcedPasswordChange} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold mb-1">كلمة المرور الجديدة</label>
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   minLength={6}
-                  dir="ltr"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2.5 text-sm text-left"
+                  className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl pr-3.5 pl-10 py-2.5 text-sm text-left focus:border-[#7A1523] focus:outline-none"
                 />
               </div>
               <div>
                 <label className="block text-xs font-bold mb-1">تأكيد كلمة المرور الجديدة</label>
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   minLength={6}
-                  dir="ltr"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2.5 text-sm text-left"
+                  className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl pr-3.5 pl-10 py-2.5 text-sm text-left focus:border-[#7A1523] focus:outline-none"
                 />
               </div>
               <button

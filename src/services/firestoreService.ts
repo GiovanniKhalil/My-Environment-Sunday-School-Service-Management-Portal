@@ -1046,15 +1046,28 @@ export function subscribeOwnerLeaderAccounts(
     return () => {};
   }
 
-  const perWsMap = new Map<string, WorkspaceAccount[]>();
+  const perWsAccounts = new Map<string, WorkspaceAccount[]>();
+  const perWsServants = new Map<string, Map<string, Servant>>();
   const wsById = new Map(workspaces.map((w) => [w.id, w]));
 
   const emitAll = () => {
     const merged: OwnerLeaderAccountItem[] = [];
-    for (const [wsId, list] of perWsMap.entries()) {
+    for (const [wsId, list] of perWsAccounts.entries()) {
       const ws = wsById.get(wsId);
       if (!ws) continue;
-      for (const account of list) {
+      const srvMap = perWsServants.get(wsId);
+      for (const rawAccount of list) {
+        const srv = srvMap?.get(rawAccount.linkedProfileId);
+        let account = rawAccount;
+        if (srv && (srv.updatedAt || '') > (rawAccount.updatedAt || '')) {
+          account = {
+            ...rawAccount,
+            fullName: srv.fullName || rawAccount.fullName,
+            phone: srv.phone !== undefined ? srv.phone : rawAccount.phone,
+            username: srv.username || rawAccount.username,
+            role: srv.role || rawAccount.role,
+          };
+        }
         merged.push({ account, workspace: ws });
       }
     }
@@ -1067,26 +1080,46 @@ export function subscribeOwnerLeaderAccounts(
     onData(merged);
   };
 
-  const unsubs: Unsubscribe[] = workspaces.map((ws) => {
-    const q = query(
+  const unsubs: Unsubscribe[] = [];
+  for (const ws of workspaces) {
+    const qAcc = query(
       collection(db, 'workspaces', ws.id, 'accounts'),
       where('role', 'in', ['head_servant', 'assistant_head'])
     );
-    return onSnapshot(
-      q,
-      (snap) => {
-        perWsMap.set(
-          ws.id,
-          snap.docs.map((d) => d.data() as WorkspaceAccount)
-        );
-        emitAll();
-      },
-      (err) => {
-        if (onError) onError(err);
-        handleFirestoreError(err, OperationType.LIST, `workspaces/${ws.id}/accounts`);
-      }
+    unsubs.push(
+      onSnapshot(
+        qAcc,
+        (snap) => {
+          perWsAccounts.set(
+            ws.id,
+            snap.docs.map((d) => d.data() as WorkspaceAccount)
+          );
+          emitAll();
+        },
+        (err) => {
+          if (onError) onError(err);
+          handleFirestoreError(err, OperationType.LIST, `workspaces/${ws.id}/accounts`);
+        }
+      )
     );
-  });
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'workspaces', ws.id, 'servants'),
+        (snap) => {
+          const map = new Map<string, Servant>();
+          for (const d of snap.docs) {
+            const s = d.data() as Servant;
+            map.set(s.id, s);
+          }
+          perWsServants.set(ws.id, map);
+          emitAll();
+        },
+        () => {
+          // auxiliary profile reconciliation listener
+        }
+      )
+    );
+  }
 
   return () => {
     for (const u of unsubs) u();
@@ -1102,19 +1135,89 @@ export function subscribeWorkspaceAccounts(
     onData([]);
     return () => {};
   }
-  return onSnapshot(
+
+  let rawAccounts: WorkspaceAccount[] = [];
+  const srvMap = new Map<string, Servant>();
+  const stuMap = new Map<string, Student>();
+
+  const emitMerged = () => {
+    const list = rawAccounts
+      .map((acc) => {
+        if (acc.role === 'student') {
+          const stu = stuMap.get(acc.linkedProfileId);
+          if (stu && (stu.updatedAt || '') > (acc.updatedAt || '')) {
+            return {
+              ...acc,
+              fullName: stu.fullName || acc.fullName,
+              phone: stu.phone || stu.parentPhone || acc.phone,
+              username: stu.username || acc.username,
+            };
+          }
+        } else {
+          const srv = srvMap.get(acc.linkedProfileId);
+          if (srv && (srv.updatedAt || '') > (acc.updatedAt || '')) {
+            return {
+              ...acc,
+              fullName: srv.fullName || acc.fullName,
+              phone: srv.phone !== undefined ? srv.phone : acc.phone,
+              username: srv.username || acc.username,
+              role: srv.role || acc.role,
+            };
+          }
+        }
+        return acc;
+      })
+      .sort((a, b) => (a.fullName || '').localeCompare(b.fullName || '', 'ar'));
+    onData(list);
+  };
+
+  const u1 = onSnapshot(
     collection(db, 'workspaces', workspaceId, 'accounts'),
     (snap) => {
-      const list = snap.docs
-        .map((d) => d.data() as WorkspaceAccount)
-        .sort((a, b) => (a.fullName || '').localeCompare(b.fullName || '', 'ar'));
-      onData(list);
+      rawAccounts = snap.docs.map((d) => d.data() as WorkspaceAccount);
+      emitMerged();
     },
     (err) => {
       if (onError) onError(err);
       handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/accounts`);
     }
   );
+
+  const u2 = onSnapshot(
+    collection(db, 'workspaces', workspaceId, 'servants'),
+    (snap) => {
+      srvMap.clear();
+      snap.docs.forEach((d) => {
+        const s = d.data() as Servant;
+        srvMap.set(s.id, s);
+      });
+      emitMerged();
+    },
+    () => {
+      // auxiliary servant reconciliation listener
+    }
+  );
+
+  const u3 = onSnapshot(
+    collection(db, 'workspaces', workspaceId, 'students'),
+    (snap) => {
+      stuMap.clear();
+      snap.docs.forEach((d) => {
+        const s = d.data() as Student;
+        stuMap.set(s.id, s);
+      });
+      emitMerged();
+    },
+    () => {
+      // auxiliary student reconciliation listener
+    }
+  );
+
+  return () => {
+    u1();
+    u2();
+    u3();
+  };
 }
 
 export async function createWorkspaceInFirestore(payload: {
@@ -2226,32 +2329,40 @@ export async function importStudentsInFirestore(
 
 export async function updateStudentInFirestore(
   workspaceId: string,
-  student: Student
+  student: Student,
+  originalUsername?: string
 ): Promise<void> {
-  const nowIso = new Date().toISOString();
-  const payload = stripUndefined({
-    fullName: student.fullName.trim(),
-    grade: student.grade,
-    gender: student.gender,
-    birthDate: student.birthDate,
-    phone: student.phone,
-    parentPhone: student.parentPhone,
-    address: student.address,
-    avatarUrl: student.avatarUrl,
-    points: student.points,
-    badges: student.badges,
-    evaluations: student.evaluations,
-    attendanceHistory: student.attendanceHistory,
-    pointsHistory: student.pointsHistory,
-    username: student.username,
-    updatedAt: nowIso,
-  });
-
-  try {
-    await updateDoc(doc(db, 'workspaces', workspaceId, 'students', student.id), payload);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `workspaces/${workspaceId}/students/${student.id}`);
+  const cleanName = student.fullName.trim();
+  if (!cleanName) {
+    throw new Error('يرجى إدخال اسم المخدوم.');
   }
+  const cleanOldUser = (originalUsername ?? student.username ?? '').trim();
+  const cleanNewUser = (student.username ?? '').trim();
+
+  await syncUnifiedAccountAcrossFirestore({
+    workspaceId,
+    linkedProfileId: student.id,
+    oldUsername: cleanOldUser,
+    currentRole: 'student',
+    fullName: cleanName,
+    phone: student.phone.trim() || student.parentPhone.trim(),
+    username: cleanNewUser || undefined,
+    assignedGrade: student.grade,
+    gender: student.gender,
+    avatarUrl: student.avatarUrl,
+    includeRoleAndStatus: false,
+    studentFields: {
+      birthDate: student.birthDate,
+      phone: student.phone,
+      parentPhone: student.parentPhone,
+      address: student.address,
+      points: student.points,
+      badges: student.badges,
+      evaluations: student.evaluations,
+      attendanceHistory: student.attendanceHistory,
+      pointsHistory: student.pointsHistory,
+    },
+  });
 }
 
 export async function deleteStudentInFirestore(
@@ -2789,47 +2900,551 @@ export async function addServantInFirestore(
   return account.id;
 }
 
+export interface UnifiedAccountSyncPayload {
+  workspaceId: string;
+  linkedProfileId: string;
+  oldUsername: string;
+  currentRole: UserRole;
+  fullName?: string;
+  phone?: string;
+  username?: string;
+  role?: 'head_servant' | 'assistant_head' | 'servant' | 'student';
+  assignedGrade?: string;
+  gender?: Gender;
+  avatarUrl?: string;
+  bio?: string;
+  isActive?: boolean;
+  restrictSelfFields?: boolean;
+  includeRoleAndStatus?: boolean;
+  studentFields?: {
+    birthDate?: string;
+    phone?: string;
+    parentPhone?: string;
+    address?: string;
+    points?: number;
+    badges?: string[];
+    evaluations?: Student['evaluations'];
+    attendanceHistory?: Student['attendanceHistory'];
+    pointsHistory?: Student['pointsHistory'];
+  };
+  auditLog?: {
+    actorName: string;
+    action: string;
+    details: string;
+  };
+}
+
+export async function syncUnifiedAccountAcrossFirestore(
+  payload: UnifiedAccountSyncPayload
+): Promise<void> {
+  const { workspaceId, linkedProfileId, currentRole } = payload;
+  const cleanOldUser = (payload.oldUsername || '').trim();
+  const cleanNewUser =
+    payload.username !== undefined ? payload.username.trim() : cleanOldUser;
+  const usernameChanged = Boolean(cleanOldUser && cleanNewUser && cleanNewUser !== cleanOldUser);
+
+  if (payload.username !== undefined && (cleanNewUser.length < 2 || cleanNewUser.length > 64)) {
+    throw new Error('اسم المستخدم يجب أن يكون بين حرفين و64 حرفاً.');
+  }
+  if (payload.fullName !== undefined && !payload.fullName.trim()) {
+    throw new Error('يرجى إدخال الاسم الكامل.');
+  }
+
+  const oldLoginKey = cleanOldUser ? toLoginKey(cleanOldUser) : '';
+  const newLoginKey = cleanNewUser ? toLoginKey(cleanNewUser) : '';
+
+  let oldDirData: LoginDirectoryEntry | null = null;
+  let accData: WorkspaceAccount | null = null;
+  let wsData: Workspace | null = null;
+  let oldProfileData: Record<string, unknown> | null = null;
+
+  const willBeStudentPreview = (payload.role ?? currentRole) === 'student';
+  const wasStudent = currentRole === 'student';
+  const roleTierChanged = payload.role !== undefined && wasStudent !== willBeStudentPreview;
+
+  try {
+    const [oldDirSnap, newDirSnap, accSnap, wsSnap, oldProfileSnap] = await Promise.all([
+      oldLoginKey ? getDoc(doc(db, 'loginDirectory', oldLoginKey)) : Promise.resolve(null),
+      usernameChanged && newLoginKey
+        ? getDoc(doc(db, 'loginDirectory', newLoginKey))
+        : Promise.resolve(null),
+      getDoc(doc(db, 'workspaces', workspaceId, 'accounts', `acc_${linkedProfileId}`)),
+      getDoc(doc(db, 'workspaces', workspaceId)),
+      roleTierChanged
+        ? getDoc(
+            doc(
+              db,
+              'workspaces',
+              workspaceId,
+              wasStudent ? 'students' : 'servants',
+              linkedProfileId
+            )
+          )
+        : Promise.resolve(null),
+    ]);
+
+    if (newDirSnap && newDirSnap.exists()) {
+      throw new Error('اسم المستخدم الجديد مستخدم بالفعل لحساب آخر.');
+    }
+
+    oldDirData = oldDirSnap?.exists() ? (oldDirSnap.data() as LoginDirectoryEntry) : null;
+    accData = accSnap?.exists() ? (accSnap.data() as WorkspaceAccount) : null;
+    wsData = wsSnap?.exists() ? (wsSnap.data() as Workspace) : null;
+    oldProfileData = oldProfileSnap?.exists()
+      ? (oldProfileSnap.data() as Record<string, unknown>)
+      : null;
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('مستخدم بالفعل')) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.GET, `workspaces/${workspaceId}/accounts/acc_${linkedProfileId}`);
+  }
+
+  if (!oldDirData && !accData) {
+    throw new Error('تعذر العثور على بيانات الحساب المرتبط في قاعدة البيانات.');
+  }
+
+  const nowIso = new Date().toISOString();
+  const userId = String(oldDirData?.userId || `usr_${linkedProfileId}`);
+  const nextRole = (payload.role ?? accData?.role ?? currentRole) as
+    | 'head_servant'
+    | 'assistant_head'
+    | 'servant'
+    | 'student';
+  const nextFullName = (
+    payload.fullName !== undefined
+      ? payload.fullName
+      : accData?.fullName || oldDirData?.fullName || ''
+  ).trim();
+  const nextPhone = (
+    payload.phone !== undefined ? payload.phone : accData?.phone || ''
+  ).trim();
+  const nextIsActive =
+    payload.isActive !== undefined ? payload.isActive : (accData?.isActive ?? true);
+  const nextStatus: AccountStatus = nextIsActive ? 'active' : 'suspended';
+  const willBeStudent = nextRole === 'student';
+  const defaultGrade = payload.assignedGrade?.trim() || wsData?.grades?.[0] || 'المرحلة الأولى';
+  const effectiveUsername = cleanNewUser || accData?.username || oldDirData?.username || '';
+  const includeRoleAndStatus =
+    payload.includeRoleAndStatus ?? (!wasStudent || !willBeStudent);
+
+  const ops: BatchOp[] = [];
+
+  // 1. Profile document (servants / students) + role-tier migration if needed
+  if (wasStudent === willBeStudent) {
+    if (!willBeStudent) {
+      const servantPatch = payload.restrictSelfFields
+        ? stripUndefined({
+            fullName: nextFullName,
+            phone: nextPhone,
+            avatarUrl: payload.avatarUrl,
+            bio: payload.bio !== undefined ? payload.bio.trim() : undefined,
+            updatedAt: nowIso,
+          })
+        : stripUndefined({
+            fullName: nextFullName,
+            phone: nextPhone,
+            username: effectiveUsername || undefined,
+            role: nextRole,
+            assignedGrade:
+              payload.assignedGrade !== undefined ? payload.assignedGrade.trim() : undefined,
+            gender: payload.gender,
+            avatarUrl: payload.avatarUrl,
+            bio: payload.bio !== undefined ? payload.bio.trim() : undefined,
+            updatedAt: nowIso,
+          });
+      ops.push({
+        type: 'update',
+        ref: doc(db, 'workspaces', workspaceId, 'servants', linkedProfileId),
+        data: servantPatch,
+      });
+    } else {
+      const stuPhone =
+        payload.studentFields?.phone !== undefined ? payload.studentFields.phone : nextPhone;
+      const studentPatch = stripUndefined({
+        fullName: nextFullName,
+        grade: payload.assignedGrade !== undefined ? payload.assignedGrade.trim() : undefined,
+        gender: payload.gender,
+        birthDate: payload.studentFields?.birthDate,
+        phone: stuPhone,
+        parentPhone: payload.studentFields?.parentPhone,
+        address: payload.studentFields?.address,
+        avatarUrl: payload.avatarUrl,
+        points: payload.studentFields?.points,
+        badges: payload.studentFields?.badges,
+        evaluations: payload.studentFields?.evaluations,
+        attendanceHistory: payload.studentFields?.attendanceHistory,
+        pointsHistory: payload.studentFields?.pointsHistory,
+        username: effectiveUsername || undefined,
+        updatedAt: nowIso,
+      });
+      ops.push({
+        type: 'update',
+        ref: doc(db, 'workspaces', workspaceId, 'students', linkedProfileId),
+        data: studentPatch,
+      });
+    }
+  } else if (willBeStudent) {
+    const createdAt = String(
+      oldProfileData?.createdAt || accData?.createdAt || oldDirData?.createdAt || nowIso
+    );
+    const gender = (payload.gender || (oldProfileData?.gender as Gender) || 'ذكر') as Gender;
+    const avatarUrl =
+      payload.avatarUrl !== undefined
+        ? payload.avatarUrl
+        : String(oldProfileData?.avatarUrl || '');
+    const studentDoc: Student = {
+      id: linkedProfileId,
+      workspaceId,
+      fullName: nextFullName,
+      grade: String(payload.assignedGrade?.trim() || oldProfileData?.assignedGrade || defaultGrade),
+      gender,
+      birthDate: '',
+      phone: nextPhone,
+      parentPhone: nextPhone,
+      address: '',
+      avatarUrl,
+      points: 0,
+      badges: [],
+      evaluations: { memoryVerse: 80, bibleQuiz: 80, behavior: 90, attendanceRate: 100 },
+      attendanceHistory: [],
+      pointsHistory: [],
+      username: effectiveUsername,
+      createdAt,
+      updatedAt: nowIso,
+    };
+    ops.push({
+      type: 'delete',
+      ref: doc(db, 'workspaces', workspaceId, 'servants', linkedProfileId),
+    });
+    ops.push({
+      type: 'set',
+      ref: doc(db, 'workspaces', workspaceId, 'students', linkedProfileId),
+      data: { ...studentDoc },
+    });
+  } else {
+    const createdAt = String(
+      oldProfileData?.createdAt || accData?.createdAt || oldDirData?.createdAt || nowIso
+    );
+    const gender = (payload.gender || (oldProfileData?.gender as Gender) || 'ذكر') as Gender;
+    const avatarUrl =
+      payload.avatarUrl !== undefined
+        ? payload.avatarUrl
+        : String(oldProfileData?.avatarUrl || '');
+    const servantDoc: Servant = {
+      id: linkedProfileId,
+      workspaceId,
+      fullName: nextFullName,
+      role: nextRole as 'head_servant' | 'assistant_head' | 'servant',
+      phone: nextPhone,
+      assignedGrade: String(payload.assignedGrade?.trim() || oldProfileData?.grade || defaultGrade),
+      gender,
+      avatarUrl,
+      username: effectiveUsername,
+      bio: payload.bio !== undefined ? payload.bio.trim() : '',
+      createdAt,
+      updatedAt: nowIso,
+    };
+    ops.push({
+      type: 'delete',
+      ref: doc(db, 'workspaces', workspaceId, 'students', linkedProfileId),
+    });
+    ops.push({
+      type: 'set',
+      ref: doc(db, 'workspaces', workspaceId, 'servants', linkedProfileId),
+      data: { ...servantDoc },
+    });
+  }
+
+  // 2. Workspace Account document
+  if (accData) {
+    if (payload.restrictSelfFields) {
+      ops.push({
+        type: 'update',
+        ref: doc(db, 'workspaces', workspaceId, 'accounts', accData.id),
+        data: {
+          fullName: nextFullName,
+          phone: nextPhone,
+          updatedAt: nowIso,
+        },
+      });
+    } else if (!includeRoleAndStatus && wasStudent && willBeStudent) {
+      ops.push({
+        type: 'update',
+        ref: doc(db, 'workspaces', workspaceId, 'accounts', accData.id),
+        data: stripUndefined({
+          username: effectiveUsername || undefined,
+          fullName: nextFullName,
+          phone: nextPhone,
+          updatedAt: nowIso,
+        }),
+      });
+    } else {
+      ops.push({
+        type: 'update',
+        ref: doc(db, 'workspaces', workspaceId, 'accounts', accData.id),
+        data: stripUndefined({
+          username: effectiveUsername || undefined,
+          fullName: nextFullName,
+          phone: nextPhone,
+          role: nextRole,
+          isActive: nextIsActive,
+          updatedAt: nowIso,
+        }),
+      });
+    }
+  }
+
+  // 3. globalUsers & globalUsers/private/info
+  if (payload.restrictSelfFields) {
+    ops.push({
+      type: 'update',
+      ref: doc(db, 'globalUsers', userId),
+      data: {
+        fullName: nextFullName,
+        updatedAt: nowIso,
+      },
+    });
+  } else if (!includeRoleAndStatus && wasStudent && willBeStudent) {
+    ops.push({
+      type: 'update',
+      ref: doc(db, 'globalUsers', userId),
+      data: stripUndefined({
+        username: effectiveUsername || undefined,
+        fullName: nextFullName,
+        updatedAt: nowIso,
+      }),
+    });
+  } else {
+    ops.push({
+      type: 'update',
+      ref: doc(db, 'globalUsers', userId),
+      data: stripUndefined({
+        username: effectiveUsername || undefined,
+        fullName: nextFullName,
+        role: nextRole,
+        status: nextStatus,
+        updatedAt: nowIso,
+      }),
+    });
+  }
+
+  ops.push({
+    type: 'update',
+    ref: doc(db, 'globalUsers', userId, 'private', 'info'),
+    data: {
+      phone: nextPhone,
+    },
+  });
+
+  // 4. loginDirectory (+ phoneProofVerifier recomputation & key rotation)
+  if (oldDirData) {
+    const normPhone = normalizePhone(nextPhone);
+    const nextPhoneProofVerifier = normPhone
+      ? await sha256Hex(await sha256Hex(`${oldDirData.salt}:${normPhone}:phone-proof`))
+      : '';
+
+    if (usernameChanged && newLoginKey) {
+      const nextDirEntry: LoginDirectoryEntry = stripUndefined({
+        loginKey: newLoginKey,
+        userId,
+        username: effectiveUsername,
+        role: nextRole,
+        workspaceId: oldDirData.workspaceId,
+        fullName: nextFullName,
+        status: nextStatus,
+        mustChangePassword: oldDirData.mustChangePassword,
+        linkedProfileId: oldDirData.linkedProfileId,
+        salt: oldDirData.salt,
+        passwordHash: oldDirData.passwordHash,
+        claimVerifier: oldDirData.claimVerifier,
+        phoneProofVerifier: nextPhoneProofVerifier,
+        lastResetProof: oldDirData.lastResetProof || undefined,
+        createdAt: oldDirData.createdAt,
+        updatedAt: nowIso,
+      });
+      ops.push({
+        type: 'set',
+        ref: doc(db, 'loginDirectory', newLoginKey),
+        data: { ...nextDirEntry },
+      });
+      ops.push({
+        type: 'delete',
+        ref: doc(db, 'loginDirectory', oldLoginKey),
+      });
+    } else if (oldLoginKey) {
+      if (payload.restrictSelfFields || (!includeRoleAndStatus && wasStudent && willBeStudent)) {
+        ops.push({
+          type: 'update',
+          ref: doc(db, 'loginDirectory', oldLoginKey),
+          data: {
+            fullName: nextFullName,
+            phoneProofVerifier: nextPhoneProofVerifier,
+            updatedAt: nowIso,
+          },
+        });
+      } else {
+        ops.push({
+          type: 'update',
+          ref: doc(db, 'loginDirectory', oldLoginKey),
+          data: {
+            fullName: nextFullName,
+            role: nextRole,
+            status: nextStatus,
+            phoneProofVerifier: nextPhoneProofVerifier,
+            updatedAt: nowIso,
+          },
+        });
+      }
+    }
+  }
+
+  // 5. Parent Workspace metadata (headServantName / headServantId / studentCount / servantCount)
+  if (wsData) {
+    const wsPatch: Record<string, unknown> = {};
+    if (wasStudent !== willBeStudent) {
+      if (willBeStudent) {
+        wsPatch.studentCount = (wsData.studentCount || 0) + 1;
+        wsPatch.servantCount = Math.max(0, (wsData.servantCount || 1) - 1);
+      } else {
+        wsPatch.studentCount = Math.max(0, (wsData.studentCount || 1) - 1);
+        wsPatch.servantCount = (wsData.servantCount || 0) + 1;
+      }
+    }
+    if (
+      nextRole === 'head_servant' &&
+      (wsData.headServantId === linkedProfileId || !wsData.headServantId)
+    ) {
+      wsPatch.headServantId = linkedProfileId;
+      wsPatch.headServantName = nextFullName;
+    } else if (wsData.headServantId === linkedProfileId && nextRole !== 'head_servant') {
+      wsPatch.headServantId = '';
+      wsPatch.headServantName = '';
+    }
+    if (Object.keys(wsPatch).length > 0) {
+      wsPatch.updatedAt = nowIso;
+      ops.push({
+        type: 'update',
+        ref: doc(db, 'workspaces', workspaceId),
+        data: wsPatch,
+      });
+    }
+  }
+
+  // 6. Optional Servant Audit Log
+  if (payload.auditLog) {
+    const logId = sanitizeId('log');
+    const log: ServantLog = {
+      id: logId,
+      workspaceId,
+      servantId: linkedProfileId,
+      servantName: nextFullName,
+      action: payload.auditLog.action,
+      details: payload.auditLog.details,
+      createdAt: nowIso,
+    };
+    ops.push({
+      type: 'set',
+      ref: doc(db, 'workspaces', workspaceId, 'servantLogs', logId),
+      data: log as unknown as Record<string, unknown>,
+    });
+  }
+
+  // 7. Keep current anonymous Firebase activeSession + workspace member doc synced if editing self
+  const fbUser = auth.currentUser;
+  if (fbUser && fbUser.isAnonymous && oldDirData) {
+    try {
+      const sessionSnap = await getDoc(doc(db, 'activeSessions', fbUser.uid));
+      if (sessionSnap.exists()) {
+        const sData = sessionSnap.data() as ActiveSession;
+        if (sData.userId === userId) {
+          const targetLoginKey = newLoginKey || sData.loginKey;
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'activeSessions', fbUser.uid),
+            data: {
+              uid: fbUser.uid,
+              userId: sData.userId,
+              loginKey: targetLoginKey,
+              role: nextRole,
+              workspaceId: sData.workspaceId,
+              fullName: nextFullName,
+              linkedProfileId: sData.linkedProfileId,
+              claimProof: sData.claimProof,
+              createdAt: sData.createdAt,
+              updatedAt: nowIso,
+            },
+          });
+          if (sData.workspaceId === workspaceId && (nextRole !== sData.role || usernameChanged)) {
+            const memberSnap = await getDoc(
+              doc(db, 'workspaces', workspaceId, 'members', fbUser.uid)
+            ).catch(() => null);
+            const existingCreated = memberSnap?.exists()
+              ? String((memberSnap.data() as { createdAt?: string }).createdAt || nowIso)
+              : sData.createdAt;
+            ops.push({
+              type: 'set',
+              ref: doc(db, 'workspaces', workspaceId, 'members', fbUser.uid),
+              data: {
+                uid: fbUser.uid,
+                workspaceId,
+                role: nextRole,
+                linkedProfileId: sData.linkedProfileId,
+                userId: sData.userId,
+                loginKey: targetLoginKey,
+                claimProof: sData.claimProof,
+                createdAt: existingCreated,
+              },
+            });
+          }
+        }
+      }
+    } catch {
+      // ignore session sync check errors
+    }
+  }
+
+  try {
+    await commitBatchOps(ops);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `workspaces/${workspaceId}/accounts/acc_${linkedProfileId}`);
+  }
+}
+
 export async function updateServantInFirestore(
   workspaceId: string,
   servant: Servant,
   actor: SessionUser,
-  isAdmin: boolean
+  isAdmin: boolean,
+  originalUsername?: string
 ): Promise<void> {
-  const nowIso = new Date().toISOString();
-  const logId = sanitizeId('log');
-  const patch: Record<string, unknown> = {
+  const canEditAdminFields = isAdmin || actor.role === 'environment_owner';
+  const cleanOldUser = (originalUsername ?? servant.username ?? '').trim();
+  const cleanNewUser = (servant.username ?? '').trim();
+
+  await syncUnifiedAccountAcrossFirestore({
+    workspaceId,
+    linkedProfileId: servant.id,
+    oldUsername: cleanOldUser,
+    currentRole: servant.role,
     fullName: servant.fullName.trim(),
     phone: servant.phone.trim(),
+    username: canEditAdminFields && cleanNewUser ? cleanNewUser : undefined,
+    role: canEditAdminFields ? servant.role : undefined,
+    assignedGrade: canEditAdminFields ? servant.assignedGrade.trim() : undefined,
     avatarUrl: servant.avatarUrl || '',
     bio: servant.bio.trim(),
-    updatedAt: nowIso,
-  };
-  if (isAdmin) {
-    patch.assignedGrade = servant.assignedGrade.trim();
-    patch.role = servant.role;
-  }
-
-  const log: ServantLog = {
-    id: logId,
-    workspaceId,
-    servantId: servant.id,
-    servantName: servant.fullName,
-    action:
-      isAdmin && actor.linkedProfileId !== servant.id
-        ? 'تحديث إداري لملف خادم'
-        : 'تحديث الملف الشخصي للخادم',
-    details: `قام ${actor.fullName} بتحديث بيانات ملف ${servant.fullName}.`,
-    createdAt: nowIso,
-  };
-
-  try {
-    const batch = writeBatch(db);
-    batch.update(doc(db, 'workspaces', workspaceId, 'servants', servant.id), patch);
-    batch.set(doc(db, 'workspaces', workspaceId, 'servantLogs', logId), log);
-    await batch.commit();
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `workspaces/${workspaceId}/servants/${servant.id}`);
-  }
+    restrictSelfFields: !canEditAdminFields,
+    includeRoleAndStatus: canEditAdminFields,
+    auditLog: {
+      actorName: actor.fullName,
+      action:
+        canEditAdminFields && actor.linkedProfileId !== servant.id
+          ? 'تحديث إداري لملف خادم'
+          : 'تحديث الملف الشخصي للخادم',
+      details: `قام ${actor.fullName} بتحديث بيانات ملف ${servant.fullName.trim()}.`,
+    },
+  });
 }
 
 export async function resetWorkspaceAccountPasswordInFirestore(
@@ -2897,89 +3512,14 @@ export async function updateWorkspaceAccountUsernameInFirestore(
   }
   if (cleanNew === cleanOld) return;
 
-  const oldLoginKey = toLoginKey(cleanOld);
-  const newLoginKey = toLoginKey(cleanNew);
-
-  let oldDirData: LoginDirectoryEntry | null = null;
-  try {
-    const [newSnap, oldSnap] = await Promise.all([
-      getDoc(doc(db, 'loginDirectory', newLoginKey)),
-      getDoc(doc(db, 'loginDirectory', oldLoginKey)),
-    ]);
-    if (newSnap.exists()) {
-      throw new Error('اسم المستخدم الجديد مستخدم بالفعل لحساب آخر.');
-    }
-    if (!oldSnap.exists()) {
-      throw new Error('تعذر العثور على سجل الدخول المرتبط بهذا الحساب.');
-    }
-    oldDirData = oldSnap.data() as LoginDirectoryEntry;
-  } catch (err) {
-    if (
-      err instanceof Error &&
-      (err.message.includes('مستخدم بالفعل') || err.message.includes('تعذر العثور'))
-    ) {
-      throw err;
-    }
-    handleFirestoreError(err, OperationType.GET, `loginDirectory/${newLoginKey}`);
-  }
-
-  if (!oldDirData) return;
-  const nowIso = new Date().toISOString();
-  const userId = String(oldDirData.userId || `usr_${account.linkedProfileId}`);
-
-  const nextDirEntry: LoginDirectoryEntry = stripUndefined({
-    loginKey: newLoginKey,
-    userId,
+  await syncUnifiedAccountAcrossFirestore({
+    workspaceId,
+    linkedProfileId: account.linkedProfileId,
+    oldUsername: cleanOld,
+    currentRole: account.role,
     username: cleanNew,
-    role: oldDirData.role,
-    workspaceId: oldDirData.workspaceId,
-    fullName: oldDirData.fullName,
-    status: oldDirData.status,
-    mustChangePassword: oldDirData.mustChangePassword,
-    linkedProfileId: oldDirData.linkedProfileId,
-    salt: oldDirData.salt,
-    passwordHash: oldDirData.passwordHash,
-    claimVerifier: oldDirData.claimVerifier,
-    phoneProofVerifier: oldDirData.phoneProofVerifier || '',
-    lastResetProof: oldDirData.lastResetProof || undefined,
-    createdAt: oldDirData.createdAt,
-    updatedAt: nowIso,
+    includeRoleAndStatus: true,
   });
-
-  const ops: BatchOp[] = [
-    { type: 'set', ref: doc(db, 'loginDirectory', newLoginKey), data: { ...nextDirEntry } },
-    { type: 'delete', ref: doc(db, 'loginDirectory', oldLoginKey) },
-    {
-      type: 'update',
-      ref: doc(db, 'workspaces', workspaceId, 'accounts', account.id),
-      data: { username: cleanNew, updatedAt: nowIso },
-    },
-    {
-      type: 'update',
-      ref: doc(db, 'globalUsers', userId),
-      data: { username: cleanNew, updatedAt: nowIso },
-    },
-  ];
-
-  if (account.role === 'student') {
-    ops.push({
-      type: 'update',
-      ref: doc(db, 'workspaces', workspaceId, 'students', account.linkedProfileId),
-      data: { username: cleanNew, updatedAt: nowIso },
-    });
-  } else {
-    ops.push({
-      type: 'update',
-      ref: doc(db, 'workspaces', workspaceId, 'servants', account.linkedProfileId),
-      data: { username: cleanNew, updatedAt: nowIso },
-    });
-  }
-
-  try {
-    await commitBatchOps(ops);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `loginDirectory/${newLoginKey}`);
-  }
 }
 
 export async function reviewChangeRequestInFirestore(
@@ -2990,38 +3530,30 @@ export async function reviewChangeRequestInFirestore(
   student?: Student
 ): Promise<void> {
   const nowIso = new Date().toISOString();
-  const ops: BatchOp[] = [
-    {
-      type: 'update',
-      ref: doc(db, 'workspaces', workspaceId, 'changeRequests', changeRequest.id),
-      data: {
-        status,
-        reviewedBy: reviewerName,
-        reviewedAt: nowIso,
-      },
-    },
-  ];
-
-  if (status === 'approved' && student) {
-    const fieldMap: Record<string, keyof Student> = {
-      'الاسم الكامل': 'fullName',
-      'رقم الهاتف': 'phone',
-      'رقم ولي الأمر': 'parentPhone',
-      'العنوان': 'address',
-      'تاريخ الميلاد': 'birthDate',
-    };
-    const key = fieldMap[changeRequest.field];
-    if (key) {
-      ops.push({
-        type: 'update',
-        ref: doc(db, 'workspaces', workspaceId, 'students', student.id),
-        data: { [key]: changeRequest.newValue, updatedAt: nowIso },
-      });
-    }
-  }
-
   try {
-    await commitBatchOps(ops);
+    await updateDoc(doc(db, 'workspaces', workspaceId, 'changeRequests', changeRequest.id), {
+      status,
+      reviewedBy: reviewerName,
+      reviewedAt: nowIso,
+    });
+
+    if (status === 'approved' && student) {
+      const fieldMap: Record<string, keyof Student> = {
+        'الاسم الكامل': 'fullName',
+        'رقم الهاتف': 'phone',
+        'رقم ولي الأمر': 'parentPhone',
+        'العنوان': 'address',
+        'تاريخ الميلاد': 'birthDate',
+      };
+      const key = fieldMap[changeRequest.field];
+      if (key) {
+        const updatedStudent: Student = {
+          ...student,
+          [key]: changeRequest.newValue,
+        };
+        await updateStudentInFirestore(workspaceId, updatedStudent, student.username);
+      }
+    }
   } catch (err) {
     handleFirestoreError(
       err,

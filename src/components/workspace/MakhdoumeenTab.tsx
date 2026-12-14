@@ -31,6 +31,7 @@ import {
   runBatchStudentsActionInFirestore,
   updateStudentInFirestore,
 } from '../../services/firestoreService';
+import { PasswordInput } from '../PasswordInput';
 
 interface MakhdoumeenTabProps {
   bundle: WorkspaceBundle;
@@ -55,6 +56,7 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
   const [genderFilter, setGenderFilter] = useState<'all' | Gender>('all');
 
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
+  const [originalStudentUsername, setOriginalStudentUsername] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showBatchModal, setShowBatchModal] = useState(false);
@@ -171,9 +173,10 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
     setSaving(true);
     setError('');
     try {
-      await updateStudentInFirestore(workspace.id, selectedStudent);
+      await updateStudentInFirestore(workspace.id, selectedStudent, originalStudentUsername);
       setSelectedStudent(null);
-      setFeedback('تم تحديث بيانات المخدوم بنجاح.');
+      setOriginalStudentUsername('');
+      setFeedback('تم تحديث بيانات المخدوم ومزامنتها بنجاح.');
       await onRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر حفظ التعديلات.');
@@ -330,7 +333,10 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
                 {filteredStudents.map((s) => (
                   <tr
                     key={s.id}
-                    onClick={() => setSelectedStudent({ ...s })}
+                    onClick={() => {
+                      setOriginalStudentUsername(s.username);
+                      setSelectedStudent({ ...s });
+                    }}
                     className="hover:bg-[#FAF6EE]/70 transition-colors cursor-pointer"
                   >
                     <td className="py-3 px-4">
@@ -669,13 +675,12 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
                   placeholder="username (اختياري)"
                   className="bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2 text-sm font-mono text-left"
                 />
-                <input
-                  type="text"
-                  dir="ltr"
+                <PasswordInput
                   value={addForm.tempPassword}
                   onChange={(e) => setAddForm({ ...addForm, tempPassword: e.target.value })}
                   placeholder="كلمة مرور مؤقتة"
-                  className="bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2 text-sm font-mono text-left"
+                  defaultVisible
+                  className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl pr-3 pl-10 py-2 text-sm font-mono text-left focus:border-[#7A1523] focus:outline-none"
                 />
               </div>
               <button

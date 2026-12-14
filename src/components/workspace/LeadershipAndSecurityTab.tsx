@@ -33,6 +33,7 @@ import {
 import { StageBuilder } from '../StageBuilder';
 import { UnifiedChatHub } from '../UnifiedChatHub';
 import { AccountsSecurityPanel } from '../AccountsSecurityPanel';
+import { PasswordInput } from '../PasswordInput';
 
 interface LeadershipAndSecurityTabProps {
   bundle: WorkspaceBundle;
@@ -63,6 +64,7 @@ export const LeadershipAndSecurityTab: React.FC<LeadershipAndSecurityTabProps> =
   const [subTab, setSubTab] = useState<'servants' | 'approvals' | 'security' | 'branding' | 'chat'>('servants');
   const [showAddServant, setShowAddServant] = useState(false);
   const [editingServant, setEditingServant] = useState<Servant | null>(null);
+  const [originalServantUsername, setOriginalServantUsername] = useState('');
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
 
@@ -135,9 +137,16 @@ export const LeadershipAndSecurityTab: React.FC<LeadershipAndSecurityTabProps> =
     if (!editingServant) return;
     setError('');
     try {
-      await updateServantInFirestore(workspace.id, editingServant, currentUser, isAdmin);
+      await updateServantInFirestore(
+        workspace.id,
+        editingServant,
+        currentUser,
+        isAdmin,
+        originalServantUsername
+      );
       setEditingServant(null);
-      setFeedback('تم تحديث بيانات الخادم وتسجيل التعديل في سجل التدقيق.');
+      setOriginalServantUsername('');
+      setFeedback('تم تحديث بيانات الخادم ومزامنتها عبر جميع السجلات وتسجيلها في سجل التدقيق.');
       await onRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر التحديث.');
@@ -317,7 +326,10 @@ export const LeadershipAndSecurityTab: React.FC<LeadershipAndSecurityTabProps> =
                   {canEdit && (
                     <button
                       type="button"
-                      onClick={() => setEditingServant({ ...srv })}
+                      onClick={() => {
+                        setOriginalServantUsername(srv.username);
+                        setEditingServant({ ...srv });
+                      }}
                       className="w-full py-2 rounded-xl border border-[#EAE0D5] hover:bg-[#FAF6EE] text-xs font-bold cursor-pointer"
                     >
                       تعديل الملف الشخصي
@@ -561,14 +573,13 @@ export const LeadershipAndSecurityTab: React.FC<LeadershipAndSecurityTabProps> =
                   placeholder="username"
                   className="bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2 text-sm font-mono text-left"
                 />
-                <input
-                  type="text"
+                <PasswordInput
                   required
-                  dir="ltr"
                   value={newServantForm.tempPassword}
                   onChange={(e) => setNewServantForm({ ...newServantForm, tempPassword: e.target.value })}
                   placeholder="كلمة مرور مؤقتة"
-                  className="bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2 text-sm font-mono text-left"
+                  defaultVisible
+                  className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl pr-3 pl-10 py-2 text-sm font-mono text-left focus:border-[#7A1523] focus:outline-none"
                 />
               </div>
               <button
@@ -605,29 +616,46 @@ export const LeadershipAndSecurityTab: React.FC<LeadershipAndSecurityTabProps> =
                 dir="ltr"
                 value={editingServant.phone}
                 onChange={(e) => setEditingServant({ ...editingServant, phone: e.target.value })}
+                placeholder="رقم الهاتف"
                 className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2.5 text-sm font-mono text-left"
               />
               {isAdmin && (
-                <div>
-                  <label className="block text-xs font-bold mb-1">المرحلة المسئول عنها</label>
-                  <select
-                    value={editingServant.assignedGrade}
-                    onChange={(e) =>
-                      setEditingServant({ ...editingServant, assignedGrade: e.target.value })
-                    }
-                    className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2 text-sm"
-                  >
-                    {stageNames.map((g) => (
-                      <option key={g} value={g}>{g}</option>
-                    ))}
-                    {!stageNames.includes(editingServant.assignedGrade) &&
-                      editingServant.assignedGrade && (
-                        <option value={editingServant.assignedGrade}>
-                          {editingServant.assignedGrade}
-                        </option>
-                      )}
-                  </select>
-                </div>
+                <>
+                  <div>
+                    <label className="block text-xs font-bold mb-1">اسم المستخدم</label>
+                    <input
+                      type="text"
+                      required
+                      minLength={2}
+                      dir="ltr"
+                      value={editingServant.username}
+                      onChange={(e) =>
+                        setEditingServant({ ...editingServant, username: e.target.value })
+                      }
+                      className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2 text-sm font-mono text-left"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold mb-1">المرحلة المسئول عنها</label>
+                    <select
+                      value={editingServant.assignedGrade}
+                      onChange={(e) =>
+                        setEditingServant({ ...editingServant, assignedGrade: e.target.value })
+                      }
+                      className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2 text-sm"
+                    >
+                      {stageNames.map((g) => (
+                        <option key={g} value={g}>{g}</option>
+                      ))}
+                      {!stageNames.includes(editingServant.assignedGrade) &&
+                        editingServant.assignedGrade && (
+                          <option value={editingServant.assignedGrade}>
+                            {editingServant.assignedGrade}
+                          </option>
+                        )}
+                    </select>
+                  </div>
+                </>
               )}
               <textarea
                 rows={3}

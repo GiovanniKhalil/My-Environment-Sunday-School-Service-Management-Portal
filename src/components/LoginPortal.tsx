@@ -21,6 +21,7 @@ import {
   resetPasswordWithPhoneInFirestore,
 } from '../services/firestoreService';
 import { PWAInstallButton } from './PWAInstallBanner';
+import { PasswordInput } from './PasswordInput';
 
 interface LoginPortalProps {
   ownerEmail: string;
@@ -285,14 +286,12 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
                   <label className="block text-xs font-bold text-[#2C1813] mb-1.5">
                     كلمة المرور
                   </label>
-                  <input
-                    type="password"
+                  <PasswordInput
                     required
-                    dir="ltr"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] focus:border-[#7A1523] focus:outline-none rounded-xl px-4 py-3 text-sm text-left"
+                    className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] focus:border-[#7A1523] focus:outline-none rounded-xl pr-4 pl-10 py-3 text-sm text-left"
                   />
                 </div>
 
@@ -472,15 +471,13 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-bold mb-1">كلمة المرور (6 أحرف فأكثر)</label>
-                  <input
-                    type="password"
+                  <PasswordInput
                     required
                     minLength={6}
-                    dir="ltr"
                     value={regForm.password}
                     onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
                     placeholder="••••••"
-                    className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2.5 text-sm text-left focus:border-[#7A1523] focus:outline-none"
+                    className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl pr-3.5 pl-10 py-2.5 text-sm text-left focus:border-[#7A1523] focus:outline-none"
                   />
                 </div>
               </div>
@@ -550,14 +547,12 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
               </div>
               <div>
                 <label className="block text-xs font-bold mb-1">كلمة المرور الجديدة</label>
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   minLength={6}
-                  dir="ltr"
                   value={resetForm.newPassword}
                   onChange={(e) => setResetForm({ ...resetForm, newPassword: e.target.value })}
-                  className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2.5 text-sm text-left"
+                  className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl pr-3.5 pl-10 py-2.5 text-sm text-left focus:border-[#7A1523] focus:outline-none"
                 />
               </div>
               <button

@@ -30,10 +30,12 @@ import {
   resetWorkspaceAccountPasswordInFirestore,
   subscribeOwnerLeaderAccounts,
   subscribeWorkspaceAccounts,
+  syncUnifiedAccountAcrossFirestore,
   updateOwnerCredentialsInFirestore,
   updateWorkspaceAccountUsernameInFirestore,
 } from '../services/firestoreService';
 import { AccountsSecurityPanel } from './AccountsSecurityPanel';
+import { PasswordInput } from './PasswordInput';
 
 interface OwnerSecurityHubProps {
   currentUser: SessionUser;
@@ -119,6 +121,17 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
 
   const [issuedPasswords, setIssuedPasswords] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState('');
+
+  // Edit full leader account modal in Tab 1
+  const [editAccountItem, setEditAccountItem] = useState<OwnerLeaderAccountItem | null>(null);
+  const [savingEditAccount, setSavingEditAccount] = useState(false);
+  const [editAccountForm, setEditAccountForm] = useState({
+    fullName: '',
+    phone: '',
+    username: '',
+    role: 'head_servant' as 'head_servant' | 'assistant_head' | 'servant' | 'student',
+    isActive: true,
+  });
 
   // Add new leader modal in Tab 1
   const [showAddLeader, setShowAddLeader] = useState(false);
@@ -323,6 +336,49 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
     }
   };
 
+  const handleOpenEditLeaderAccount = (item: OwnerLeaderAccountItem) => {
+    setError('');
+    setResetTargetId('');
+    setEditUserTargetId('');
+    setEditAccountItem(item);
+    setEditAccountForm({
+      fullName: item.account.fullName || '',
+      phone: item.account.phone || '',
+      username: item.account.username || '',
+      role: item.account.role,
+      isActive: item.account.isActive ?? true,
+    });
+  };
+
+  const handleSaveEditLeaderAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editAccountItem) return;
+    setError('');
+    setSavingEditAccount(true);
+    try {
+      await syncUnifiedAccountAcrossFirestore({
+        workspaceId: editAccountItem.workspace.id,
+        linkedProfileId: editAccountItem.account.linkedProfileId,
+        oldUsername: editAccountItem.account.username,
+        currentRole: editAccountItem.account.role,
+        fullName: editAccountForm.fullName,
+        phone: editAccountForm.phone,
+        username: editAccountForm.username,
+        role: editAccountForm.role,
+        isActive: editAccountForm.isActive,
+        includeRoleAndStatus: true,
+      });
+      setEditAccountItem(null);
+      setFeedback(
+        `تم تحديث بيانات حساب ${editAccountForm.fullName.trim()} ومزامنتها عبر جميع السجلات بنجاح.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحديث بيانات الحساب.');
+    } finally {
+      setSavingEditAccount(false);
+    }
+  };
+
   const handleCopyLeaderCredentials = async (item: OwnerLeaderAccountItem) => {
     const issued = issuedPasswords[item.account.id];
     const lines = [
@@ -506,20 +562,18 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                   <div>
                     <label className="block text-xs font-bold mb-1">كلمة المرور الجديدة (SHA-256)</label>
                     <div className="flex items-center gap-2">
-                      <input
-                        type="text"
+                      <PasswordInput
                         required
                         minLength={4}
-                        dir="ltr"
                         value={ownerPasswordInput}
                         onChange={(e) => setOwnerPasswordInput(e.target.value)}
                         placeholder="أدخل كلمة مرور قوية"
-                        className="w-full bg-[#FFFDF9] border border-[#EAE0D5] rounded-xl px-3.5 py-2.5 text-sm font-mono text-left focus:outline-none focus:border-[#7A1523]"
+                        className="w-full min-h-[44px] bg-[#FFFDF9] border border-[#EAE0D5] rounded-xl pr-3.5 pl-10 py-2.5 text-sm font-mono text-left focus:outline-none focus:border-[#7A1523]"
                       />
                       <button
                         type="button"
                         onClick={() => setOwnerPasswordInput(generateSecureTempPassword(10))}
-                        className="p-2.5 rounded-xl border border-[#EAE0D5] bg-[#FFFDF9] hover:bg-[#FAF6EE] text-[#A46714] cursor-pointer shrink-0"
+                        className="p-2.5 min-h-[44px] rounded-xl border border-[#EAE0D5] bg-[#FFFDF9] hover:bg-[#FAF6EE] text-[#A46714] cursor-pointer shrink-0"
                         title="توليد كلمة مرور قوية"
                       >
                         <Shuffle className="w-4 h-4" />
@@ -666,7 +720,14 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                       return (
                         <tr key={`${workspace.id}_${account.id}`} className="hover:bg-[#FAF6EE]/40">
                           <td className="py-3.5 px-4">
-                            <div className="font-bold text-[#2C1813]">{account.fullName}</div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-bold text-[#2C1813]">{account.fullName}</span>
+                              {!account.isActive && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#FDF2F4] border border-[#7A1523]/20 text-[10px] font-bold text-[#7A1523]">
+                                  موقوف
+                                </span>
+                              )}
+                            </div>
                             {account.phone && (
                               <div className="text-xs font-mono tabular-nums text-[#755953] mt-0.5">
                                 {account.phone}
@@ -757,12 +818,14 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                           <td className="py-3.5 px-4 text-left">
                             {resetTargetId === account.id ? (
                               <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                                <input
-                                  type="text"
-                                  dir="ltr"
+                                <PasswordInput
+                                  wrapperClassName="relative w-36 min-w-0"
+                                  className="w-full min-h-[36px] bg-[#FAF6EE] border border-[#EAE0D5] rounded-lg pr-2 pl-8 py-1 text-xs font-mono text-left focus:outline-none focus:border-[#7A1523]"
+                                  buttonClassName="absolute left-1.5 top-1/2 -translate-y-1/2 p-1 rounded text-[#755953] hover:text-[#7A1523] cursor-pointer"
+                                  iconClassName="w-3.5 h-3.5"
+                                  defaultVisible
                                   value={tempPassInput}
                                   onChange={(e) => setTempPassInput(e.target.value)}
-                                  className="w-28 bg-[#FAF6EE] border border-[#EAE0D5] rounded-lg px-2 py-1 text-xs font-mono text-left"
                                 />
                                 <button
                                   type="button"
@@ -790,6 +853,14 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                               </div>
                             ) : (
                               <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditLeaderAccount(item)}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[#D4AF37]/40 bg-[#FBF2D8]/50 hover:bg-[#FBF2D8] text-xs font-bold text-[#2C1813] cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5 text-[#A46714]" />
+                                  تعديل البيانات
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1067,16 +1138,15 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                 <div>
                   <label className="block text-xs font-bold mb-1">كلمة المرور المؤقتة (SHA-256)</label>
                   <div className="flex items-center gap-1.5">
-                    <input
-                      type="text"
+                    <PasswordInput
                       required
                       minLength={4}
-                      dir="ltr"
                       value={leaderForm.tempPassword}
                       onChange={(e) =>
                         setLeaderForm({ ...leaderForm, tempPassword: e.target.value })
                       }
-                      className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2.5 text-sm font-mono text-left"
+                      defaultVisible
+                      className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl pr-3 pl-10 py-2.5 text-sm font-mono text-left focus:outline-none focus:border-[#7A1523]"
                     />
                     <button
                       type="button"
@@ -1086,7 +1156,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                           tempPassword: generateSecureTempPassword(8),
                         }))
                       }
-                      className="p-2.5 rounded-xl border border-[#EAE0D5] bg-[#FAF6EE] hover:bg-[#FBF2D8] text-[#A46714] cursor-pointer shrink-0"
+                      className="p-2.5 min-h-[44px] rounded-xl border border-[#EAE0D5] bg-[#FAF6EE] hover:bg-[#FBF2D8] text-[#A46714] cursor-pointer shrink-0"
                       title="توليد كلمة مرور عشوائية"
                     >
                       <Shuffle className="w-4 h-4" />
@@ -1109,6 +1179,137 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                   className="px-5 py-2.5 rounded-xl bg-[#7A1523] hover:bg-[#620F1B] text-white text-xs font-bold cursor-pointer"
                 >
                   {addingLeader ? 'جاري الإنشاء...' : 'إنشاء وتشفير الحساب'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Leader Account Modal */}
+      {editAccountItem && (
+        <div className="fixed inset-0 z-50 bg-[#2C1813]/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-[95vw] max-w-lg p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-extrabold text-[#2C1813] truncate">
+                  تعديل بيانات الحساب
+                </h3>
+                <p className="text-xs text-[#755953] truncate">
+                  {editAccountItem.workspace.className} · تحديث فوري في كل سجلات المنصة
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditAccountItem(null)}
+                className="p-1.5 rounded-xl hover:bg-[#FAF6EE] cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5 text-[#755953]" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditLeaderAccount} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-bold mb-1">الاسم الكامل</label>
+                <input
+                  type="text"
+                  required
+                  value={editAccountForm.fullName}
+                  onChange={(e) =>
+                    setEditAccountForm({ ...editAccountForm, fullName: e.target.value })
+                  }
+                  placeholder="الاسم الكامل"
+                  className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] focus:border-[#7A1523] focus:outline-none rounded-xl px-3.5 py-2.5 text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold mb-1">رقم الهاتف</label>
+                  <input
+                    type="tel"
+                    dir="ltr"
+                    value={editAccountForm.phone}
+                    onChange={(e) =>
+                      setEditAccountForm({ ...editAccountForm, phone: e.target.value })
+                    }
+                    placeholder="01xxxxxxxxx"
+                    className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] focus:border-[#7A1523] focus:outline-none rounded-xl px-3.5 py-2.5 text-sm font-mono text-left"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold mb-1">اسم المستخدم (حساس للأحرف)</label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    dir="ltr"
+                    value={editAccountForm.username}
+                    onChange={(e) =>
+                      setEditAccountForm({ ...editAccountForm, username: e.target.value })
+                    }
+                    placeholder="username"
+                    className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] focus:border-[#7A1523] focus:outline-none rounded-xl px-3.5 py-2.5 text-sm font-mono text-left"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold mb-1">الدور في الفصل</label>
+                  <select
+                    value={editAccountForm.role}
+                    onChange={(e) =>
+                      setEditAccountForm({
+                        ...editAccountForm,
+                        role: e.target.value as
+                          | 'head_servant'
+                          | 'assistant_head'
+                          | 'servant'
+                          | 'student',
+                      })
+                    }
+                    className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] focus:border-[#7A1523] focus:outline-none rounded-xl px-3 py-2.5 text-sm"
+                  >
+                    <option value="head_servant">أمين الفصل</option>
+                    <option value="assistant_head">أمين مساعد</option>
+                    <option value="servant">خادم</option>
+                    <option value="student">مخدوم</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold mb-1">حالة الحساب</label>
+                  <select
+                    value={editAccountForm.isActive ? 'active' : 'suspended'}
+                    onChange={(e) =>
+                      setEditAccountForm({
+                        ...editAccountForm,
+                        isActive: e.target.value === 'active',
+                      })
+                    }
+                    className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] focus:border-[#7A1523] focus:outline-none rounded-xl px-3 py-2.5 text-sm"
+                  >
+                    <option value="active">نشط</option>
+                    <option value="suspended">موقوف</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditAccountItem(null)}
+                  className="px-4 py-2.5 min-h-[44px] rounded-xl border border-[#EAE0D5] text-xs font-bold text-[#755953] cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEditAccount}
+                  className="px-5 py-2.5 min-h-[44px] rounded-xl bg-[#7A1523] hover:bg-[#620F1B] text-white text-xs font-bold cursor-pointer"
+                >
+                  {savingEditAccount ? 'جاري المزامنة والحفظ...' : 'حفظ ومزامنة التعديلات'}
                 </button>
               </div>
             </form>

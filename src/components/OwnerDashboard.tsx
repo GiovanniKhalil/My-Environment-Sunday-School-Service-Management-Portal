@@ -40,6 +40,7 @@ import {
 import { StageBuilder } from './StageBuilder';
 import { UnifiedChatHub } from './UnifiedChatHub';
 import { OwnerSecurityHub } from './OwnerSecurityHub';
+import { PasswordInput } from './PasswordInput';
 
 interface OwnerDashboardProps {
   currentUser: SessionUser;
@@ -815,15 +816,14 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                   </div>
                   <div>
                     <label className="block text-xs font-bold mb-1">كلمة المرور المؤقتة</label>
-                    <input
-                      type="text"
+                    <PasswordInput
                       required
                       minLength={4}
-                      dir="ltr"
                       value={wizardForm.headTempPassword}
                       onChange={(e) => setWizardForm({ ...wizardForm, headTempPassword: e.target.value })}
                       placeholder="Temp1234"
-                      className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2.5 text-sm text-left font-mono focus:border-[#7A1523] focus:outline-none"
+                      defaultVisible
+                      className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl pr-3.5 pl-10 py-2.5 text-sm text-left font-mono focus:border-[#7A1523] focus:outline-none"
                     />
                   </div>
                 </div>
