@@ -24,6 +24,13 @@ export interface ActionPreset {
   reason: string;
 }
 
+export interface ScheduleSegmentConfig {
+  key: string;
+  label: string;
+  isCustom?: boolean;
+  defaultEnabled?: boolean;
+}
+
 export interface Workspace {
   id: string;
   churchName: string;
@@ -41,6 +48,7 @@ export interface Workspace {
   servantCount: number;
   customGroupIds?: string[];
   actionPresets?: ActionPreset[];
+  scheduleSegments?: ScheduleSegmentConfig[];
   createdAt: string;
   updatedAt: string;
 }
@@ -178,7 +186,7 @@ export interface ServiceSegmentAssignment {
   backupServantName: string;
 }
 
-export type ServiceSegmentDetailsMap = Record<keyof ServiceSegments, ServiceSegmentAssignment>;
+export type ServiceSegmentDetailsMap = Record<string, ServiceSegmentAssignment>;
 
 export interface StageLessonPlan {
   stageId: string;
@@ -205,8 +213,9 @@ export interface MonthlySchedule {
   backupTeacherId: string;
   backupTeacherName: string;
   stageLessons?: StageLessonPlan[];
-  segments: ServiceSegments;
+  segments: ServiceSegments | Record<string, boolean>;
   segmentDetails?: ServiceSegmentDetailsMap;
+  segmentConfigs?: ScheduleSegmentConfig[];
   notes: string;
   createdAt: string;
   updatedAt: string;

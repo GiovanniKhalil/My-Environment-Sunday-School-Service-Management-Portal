@@ -230,7 +230,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'churchName', 'className', 'stageConfig', 'grades', 'stages', 'logoUrl',
           'verse', 'status', 'headServantId', 'headServantName', 'ownerUid',
-          'studentCount', 'servantCount', 'customGroupIds', 'actionPresets', 'createdAt', 'updatedAt'
+          'studentCount', 'servantCount', 'customGroupIds', 'actionPresets', 'scheduleSegments', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         data.churchName is string && data.churchName.size() >= 1 && data.churchName.size() <= 160 &&
@@ -249,6 +249,7 @@ service cloud.firestore {
         (!('servantCount' in data) || (data.servantCount is number && data.servantCount >= 0)) &&
         (!('customGroupIds' in data) || (data.customGroupIds is list && data.customGroupIds.size() <= 100 && (data.customGroupIds.size() == 0 || data.customGroupIds[0] is string))) &&
         (!('actionPresets' in data) || (data.actionPresets is list && data.actionPresets.size() <= 30 && (data.actionPresets.size() == 0 || data.actionPresets[0] is map))) &&
+        (!('scheduleSegments' in data) || (data.scheduleSegments is list && data.scheduleSegments.size() <= 40 && (data.scheduleSegments.size() == 0 || data.scheduleSegments[0] is map))) &&
         (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
@@ -431,7 +432,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'workspaceId', 'date', 'dateLabel', 'grade', 'lessonTitle', 'memoryVerse',
           'primaryTeacherId', 'primaryTeacherName', 'backupTeacherId',
-          'backupTeacherName', 'stageLessons', 'segments', 'segmentDetails',
+          'backupTeacherName', 'stageLessons', 'segments', 'segmentDetails', 'segmentConfigs',
           'notes', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
@@ -449,6 +450,7 @@ service cloud.firestore {
         (!('stageLessons' in data) || (data.stageLessons is list && data.stageLessons.size() <= 15 && (data.stageLessons.size() == 0 || data.stageLessons[0] is map))) &&
         (!('segments' in data) || data.segments is map) &&
         (!('segmentDetails' in data) || data.segmentDetails is map) &&
+        (!('segmentConfigs' in data) || (data.segmentConfigs is list && data.segmentConfigs.size() <= 40 && (data.segmentConfigs.size() == 0 || data.segmentConfigs[0] is map))) &&
         (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
         (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
@@ -870,7 +872,7 @@ service cloud.firestore {
           incoming().status == existing().status &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'churchName', 'className', 'stageConfig', 'grades', 'stages', 'logoUrl',
-            'verse', 'headServantId', 'headServantName', 'studentCount', 'servantCount', 'actionPresets', 'updatedAt'
+            'verse', 'headServantId', 'headServantName', 'studentCount', 'servantCount', 'actionPresets', 'scheduleSegments', 'updatedAt'
           ])
         ) ||
         (
@@ -880,7 +882,7 @@ service cloud.firestore {
           incoming().ownerUid == existing().ownerUid &&
           incoming().createdAt == existing().createdAt &&
           incoming().status == existing().status &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['studentCount', 'actionPresets', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['studentCount', 'actionPresets', 'scheduleSegments', 'updatedAt'])
         )
       );
       allow delete: if isEnvironmentOwner() && isValidId(workspaceId);
@@ -1079,7 +1081,7 @@ service cloud.firestore {
                 'date', 'dateLabel', 'grade', 'lessonTitle', 'memoryVerse',
                 'primaryTeacherId', 'primaryTeacherName',
                 'backupTeacherId', 'backupTeacherName',
-                'stageLessons', 'segments', 'segmentDetails', 'notes', 'updatedAt'
+                'stageLessons', 'segments', 'segmentDetails', 'segmentConfigs', 'notes', 'updatedAt'
               ])
             )
           );

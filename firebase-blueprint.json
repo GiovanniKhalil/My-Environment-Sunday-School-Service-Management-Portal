@@ -21,6 +21,7 @@
         "servantCount": { "type": "number" },
         "customGroupIds": { "type": "array" },
         "actionPresets": { "type": "array" },
+        "scheduleSegments": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
         "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
@@ -244,6 +245,7 @@
         "memoryVerse": { "type": "string", "maxLength": 300 },
         "stageLessons": { "type": "array" },
         "segmentDetails": { "type": "object" },
+        "segmentConfigs": { "type": "array" },
         "createdAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "workspaceId", "date", "grade", "lessonTitle", "createdAt"]

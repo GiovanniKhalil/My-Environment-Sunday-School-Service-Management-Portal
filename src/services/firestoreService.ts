@@ -43,6 +43,7 @@ import type {
   HeadServantSummary,
   LoginDirectoryEntry,
   MonthlySchedule,
+  ScheduleSegmentConfig,
   Servant,
   ServantLog,
   SessionUser,
@@ -2523,11 +2524,21 @@ export async function runBatchStudentsActionInFirestore(
 export async function saveMonthlyScheduleInFirestore(
   workspaceId: string,
   payload: Omit<MonthlySchedule, 'id' | 'workspaceId' | 'createdAt' | 'updatedAt'> & { id?: string },
-  existingSchedules: MonthlySchedule[]
+  existingSchedules: MonthlySchedule[],
+  scheduleSegmentsToPersist?: ScheduleSegmentConfig[]
 ): Promise<void> {
   const nowIso = new Date().toISOString();
   const existing = payload.id ? existingSchedules.find((s) => s.id === payload.id) : undefined;
   const id = existing?.id || sanitizeId('sch');
+
+  const sanitizedSegments = payload.segmentConfigs
+    ? payload.segmentConfigs.slice(0, 40).map((seg) => ({
+        key: String(seg.key || sanitizeId('seg')),
+        label: String(seg.label || '').trim(),
+        isCustom: Boolean(seg.isCustom),
+        defaultEnabled: Boolean(seg.defaultEnabled),
+      }))
+    : undefined;
 
   const docData: MonthlySchedule = stripUndefined({
     id,
@@ -2544,19 +2555,55 @@ export async function saveMonthlyScheduleInFirestore(
     stageLessons: payload.stageLessons,
     segments: payload.segments,
     segmentDetails: payload.segmentDetails,
+    segmentConfigs: sanitizedSegments,
     notes: payload.notes || '',
     createdAt: existing?.createdAt || nowIso,
     updatedAt: nowIso,
   });
 
   try {
-    await setDoc(doc(db, 'workspaces', workspaceId, 'monthlySchedules', id), docData);
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'workspaces', workspaceId, 'monthlySchedules', id), docData);
+    if (scheduleSegmentsToPersist) {
+      const sanitizedWsSegments = scheduleSegmentsToPersist.slice(0, 40).map((seg) => ({
+        key: String(seg.key || sanitizeId('seg')),
+        label: String(seg.label || '').trim(),
+        isCustom: Boolean(seg.isCustom),
+        defaultEnabled: Boolean(seg.defaultEnabled),
+      }));
+      batch.update(doc(db, 'workspaces', workspaceId), {
+        scheduleSegments: sanitizedWsSegments,
+        updatedAt: nowIso,
+      });
+    }
+    await batch.commit();
   } catch (err) {
     handleFirestoreError(
       err,
       OperationType.WRITE,
       `workspaces/${workspaceId}/monthlySchedules/${id}`
     );
+  }
+}
+
+export async function updateWorkspaceScheduleSegmentsInFirestore(
+  workspaceId: string,
+  scheduleSegments: ScheduleSegmentConfig[]
+): Promise<void> {
+  const sanitized = scheduleSegments.slice(0, 40).map((seg) => ({
+    key: String(seg.key || sanitizeId('seg')),
+    label: String(seg.label || '').trim(),
+    isCustom: Boolean(seg.isCustom),
+    defaultEnabled: Boolean(seg.defaultEnabled),
+  }));
+
+  try {
+    await updateDoc(doc(db, 'workspaces', workspaceId), {
+      scheduleSegments: sanitized,
+      updatedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `workspaces/${workspaceId}`);
   }
 }
 
@@ -2935,7 +2982,13 @@ export async function addServantInFirestore(
     {
       type: 'update',
       ref: doc(db, 'workspaces', workspaceId),
-      data: { servantCount: increment(1), updatedAt: nowIso },
+      data: {
+        servantCount: increment(1),
+        ...(form.role === 'head_servant'
+          ? { headServantId: srvId, headServantName: cleanName }
+          : {}),
+        updatedAt: nowIso,
+      },
     },
   ];
 
@@ -3358,15 +3411,29 @@ export async function syncUnifiedAccountAcrossFirestore(
         wsPatch.servantCount = (wsData.servantCount || 0) + 1;
       }
     }
-    if (
-      nextRole === 'head_servant' &&
-      (wsData.headServantId === linkedProfileId || !wsData.headServantId)
-    ) {
+    if (nextRole === 'head_servant') {
       wsPatch.headServantId = linkedProfileId;
       wsPatch.headServantName = nextFullName;
-    } else if (wsData.headServantId === linkedProfileId && nextRole !== 'head_servant') {
-      wsPatch.headServantId = '';
-      wsPatch.headServantName = '';
+    } else if (wsData.headServantId === linkedProfileId) {
+      let replacementHead: { id: string; fullName: string } | null = null;
+      try {
+        const headsSnap = await getDocs(
+          query(
+            collection(db, 'workspaces', workspaceId, 'servants'),
+            where('role', '==', 'head_servant')
+          )
+        );
+        const otherHead = headsSnap.docs
+          .map((d) => d.data() as Servant)
+          .find((s) => s.id !== linkedProfileId);
+        if (otherHead) {
+          replacementHead = { id: otherHead.id, fullName: otherHead.fullName };
+        }
+      } catch {
+        // fallback to clearing stale head metadata
+      }
+      wsPatch.headServantId = replacementHead?.id || '';
+      wsPatch.headServantName = replacementHead?.fullName || '';
     }
     if (Object.keys(wsPatch).length > 0) {
       wsPatch.updatedAt = nowIso;

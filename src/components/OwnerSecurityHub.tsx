@@ -224,13 +224,21 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
   const filteredWorkspaces = useMemo(() => {
     const q = wsSearch.trim().toLowerCase();
     if (!q) return workspaces;
-    return workspaces.filter(
-      (ws) =>
+    const liveHeadMap = new Map<string, string>();
+    for (const item of leaderItems) {
+      if (item.account.role === 'head_servant' && item.account.fullName?.trim()) {
+        liveHeadMap.set(item.workspace.id, item.account.fullName.trim());
+      }
+    }
+    return workspaces.filter((ws) => {
+      const headName = liveHeadMap.get(ws.id) || ws.headServantName || '';
+      return (
         ws.className.toLowerCase().includes(q) ||
         ws.churchName.toLowerCase().includes(q) ||
-        ws.headServantName.toLowerCase().includes(q)
-    );
-  }, [workspaces, wsSearch]);
+        headName.toLowerCase().includes(q)
+      );
+    });
+  }, [workspaces, leaderItems, wsSearch]);
 
   const selectedWorkspace = useMemo(
     () => workspaces.find((w) => w.id === selectedWorkspaceId) || null,

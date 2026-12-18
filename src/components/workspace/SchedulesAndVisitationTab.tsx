@@ -25,9 +25,10 @@ import {
 } from 'lucide-react';
 import type {
   MonthlySchedule,
+  ScheduleSegmentConfig,
   Servant,
+  ServiceSegmentAssignment,
   ServiceSegmentDetailsMap,
-  ServiceSegments,
   SessionUser,
   StageLessonPlan,
   VisitationRecord,
@@ -50,6 +51,7 @@ import {
   saveMonthlyScheduleInFirestore,
   swapMonthlyScheduleTeachersInFirestore,
   updateVisitationInFirestore,
+  updateWorkspaceScheduleSegmentsInFirestore,
 } from '../../services/firestoreService';
 
 interface SchedulesAndVisitationTabProps {
@@ -58,28 +60,94 @@ interface SchedulesAndVisitationTabProps {
   onRefresh: () => Promise<void>;
 }
 
-const SEGMENT_LABELS: Array<{ key: keyof ServiceSegments; label: string }> = [
-  { key: 'openingPrayer', label: 'صلاة البداية' },
-  { key: 'hymns', label: 'الألحان' },
-  { key: 'coptic', label: 'القبطي' },
-  { key: 'rites', label: 'الطقس' },
-  { key: 'behavior', label: 'السلوك' },
-  { key: 'weeklyReadings', label: 'مسئول قراءات الأسبوع' },
-  { key: 'visitationReview', label: 'مسئول عن مراجعة الافتقاد' },
+const DEFAULT_SEGMENTS: ScheduleSegmentConfig[] = [
+  { key: 'openingPrayer', label: 'صلاة البداية', isCustom: false, defaultEnabled: true },
+  { key: 'hymns', label: 'الألحان', isCustom: false, defaultEnabled: true },
+  { key: 'coptic', label: 'القبطي', isCustom: false, defaultEnabled: false },
+  { key: 'rites', label: 'الطقس', isCustom: false, defaultEnabled: false },
+  { key: 'behavior', label: 'السلوك', isCustom: false, defaultEnabled: true },
+  { key: 'weeklyReadings', label: 'مسئول قراءات الأسبوع', isCustom: false, defaultEnabled: true },
+  { key: 'visitationReview', label: 'مسئول عن مراجعة الافتقاد', isCustom: false, defaultEnabled: true },
 ];
 
-const DEFAULT_ENABLED_SEGMENTS = new Set<keyof ServiceSegments>([
-  'openingPrayer',
-  'hymns',
-  'behavior',
-  'weeklyReadings',
-  'visitationReview',
-]);
+const DEFAULT_SEGMENT_LABEL_MAP = new Map(DEFAULT_SEGMENTS.map((s) => [s.key, s.label]));
+
+const DEFAULT_ENABLED_SEGMENTS = new Set<string>(
+  DEFAULT_SEGMENTS.filter((s) => s.defaultEnabled).map((s) => s.key)
+);
+
+function createEmptySegmentAssignment(enabled = true): ServiceSegmentAssignment {
+  return {
+    enabled,
+    primaryServantId: '',
+    primaryServantName: '',
+    backupServantId: '',
+    backupServantName: '',
+  };
+}
+
+function getWorkspaceConfiguredSegments(
+  workspaceSegments?: ScheduleSegmentConfig[]
+): ScheduleSegmentConfig[] {
+  if (Array.isArray(workspaceSegments)) {
+    return workspaceSegments
+      .filter((s) => s && typeof s.key === 'string' && typeof s.label === 'string' && s.label.trim())
+      .map((s) => ({
+        key: s.key,
+        label: s.label.trim(),
+        isCustom: Boolean(s.isCustom),
+        defaultEnabled: Boolean(s.defaultEnabled),
+      }));
+  }
+  return DEFAULT_SEGMENTS.map((s) => ({ ...s }));
+}
+
+function getScheduleDisplaySegments(sch: MonthlySchedule): ScheduleSegmentConfig[] {
+  const baseList: ScheduleSegmentConfig[] = Array.isArray(sch.segmentConfigs)
+    ? sch.segmentConfigs.map((s) => ({
+        key: s.key,
+        label: s.label,
+        isCustom: Boolean(s.isCustom),
+        defaultEnabled: Boolean(s.defaultEnabled),
+      }))
+    : DEFAULT_SEGMENTS.map((s) => ({ ...s }));
+
+  const seenKeys = new Set(baseList.map((s) => s.key));
+  const detailKeys = Object.keys(sch.segmentDetails || {});
+  for (const key of detailKeys) {
+    if (!seenKeys.has(key)) {
+      baseList.push({
+        key,
+        label: DEFAULT_SEGMENT_LABEL_MAP.get(key) || key,
+        isCustom: !DEFAULT_SEGMENT_LABEL_MAP.has(key),
+        defaultEnabled: false,
+      });
+      seenKeys.add(key);
+    }
+  }
+  return baseList;
+}
+
+function generateCustomSegmentKey(label: string, existingKeys: Set<string>): string {
+  const slug = label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 20);
+  const rand = Math.random().toString(36).slice(2, 7);
+  let key = slug ? `seg_${slug}_${rand}` : `seg_${Date.now().toString(36)}_${rand}`;
+  while (existingKeys.has(key)) {
+    key = `seg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  }
+  return key;
+}
 
 interface ScheduleFormState {
   id?: string;
   date: string;
   stageLessons: StageLessonPlan[];
+  segmentConfigs: ScheduleSegmentConfig[];
   segmentDetails: ServiceSegmentDetailsMap;
   notes: string;
 }
@@ -121,15 +189,20 @@ function getInitials(fullName: string): string {
   return `${parts[0][0]}${parts[1][0]}`;
 }
 
-function buildDefaultSegmentDetails(existing?: MonthlySchedule): ServiceSegmentDetailsMap {
-  const result = {} as ServiceSegmentDetailsMap;
-  for (const seg of SEGMENT_LABELS) {
+function buildDefaultSegmentDetails(
+  configs: ScheduleSegmentConfig[],
+  existing?: MonthlySchedule
+): ServiceSegmentDetailsMap {
+  const result: ServiceSegmentDetailsMap = {};
+  for (const seg of configs) {
     const existingDetail = existing?.segmentDetails?.[seg.key];
     const enabled =
       existingDetail !== undefined
         ? Boolean(existingDetail.enabled)
-        : existing?.segments
-        ? Boolean(existing.segments[seg.key])
+        : existing?.segments && seg.key in existing.segments
+        ? Boolean((existing.segments as Record<string, boolean>)[seg.key])
+        : seg.defaultEnabled !== undefined
+        ? Boolean(seg.defaultEnabled)
         : DEFAULT_ENABLED_SEGMENTS.has(seg.key);
     result[seg.key] = {
       enabled,
@@ -213,12 +286,24 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
   const [error, setError] = useState('');
 
   // Multi-card Schedule form state
-  const [schForm, setSchForm] = useState<ScheduleFormState>(() => ({
-    date: new Date().toISOString().slice(0, 10),
-    stageLessons: buildInitialStageLessons(workspaceStages, servants),
-    segmentDetails: buildDefaultSegmentDetails(),
-    notes: '',
-  }));
+  const workspaceDefaultSegments = useMemo(
+    () => getWorkspaceConfiguredSegments(workspace.scheduleSegments),
+    [workspace.scheduleSegments]
+  );
+
+  const [schForm, setSchForm] = useState<ScheduleFormState>(() => {
+    const initialSegments = getWorkspaceConfiguredSegments(workspace.scheduleSegments);
+    return {
+      date: new Date().toISOString().slice(0, 10),
+      stageLessons: buildInitialStageLessons(workspaceStages, servants),
+      segmentConfigs: initialSegments,
+      segmentDetails: buildDefaultSegmentDetails(initialSegments),
+      notes: '',
+    };
+  });
+  const [showAddSegmentForm, setShowAddSegmentForm] = useState(false);
+  const [newSegmentName, setNewSegmentName] = useState('');
+  const [segmentActionError, setSegmentActionError] = useState('');
 
   // Visitation filters & inline notes draft
   const [searchQuery, setSearchQuery] = useState('');
@@ -236,10 +321,15 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
 
   const openNewScheduleModal = () => {
     setError('');
+    setSegmentActionError('');
+    setShowAddSegmentForm(false);
+    setNewSegmentName('');
+    const segs = getWorkspaceConfiguredSegments(workspace.scheduleSegments);
     setSchForm({
       date: new Date().toISOString().slice(0, 10),
       stageLessons: buildInitialStageLessons(workspaceStages, servants),
-      segmentDetails: buildDefaultSegmentDetails(),
+      segmentConfigs: segs,
+      segmentDetails: buildDefaultSegmentDetails(segs),
       notes: '',
     });
     setShowScheduleModal(true);
@@ -247,14 +337,110 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
 
   const openEditScheduleModal = (sch: MonthlySchedule) => {
     setError('');
+    setSegmentActionError('');
+    setShowAddSegmentForm(false);
+    setNewSegmentName('');
+    const segs = Array.isArray(sch.segmentConfigs)
+      ? getScheduleDisplaySegments(sch)
+      : getWorkspaceConfiguredSegments(workspace.scheduleSegments);
     setSchForm({
       id: sch.id,
       date: sch.date,
       stageLessons: buildInitialStageLessons(workspaceStages, servants, sch),
-      segmentDetails: buildDefaultSegmentDetails(sch),
+      segmentConfigs: segs,
+      segmentDetails: buildDefaultSegmentDetails(segs, sch),
       notes: sch.notes || '',
     });
     setShowScheduleModal(true);
+  };
+
+  const handleAddCustomSegment = async () => {
+    setSegmentActionError('');
+    const cleanLabel = newSegmentName.trim();
+    if (!cleanLabel) {
+      setSegmentActionError('يرجى كتابة اسم الفقرة أولاً.');
+      return;
+    }
+    const alreadyExists = schForm.segmentConfigs.some(
+      (s) => s.label.trim() === cleanLabel
+    );
+    if (alreadyExists) {
+      setSegmentActionError('توجد فقرة بنفس الاسم بالفعل.');
+      return;
+    }
+    if (schForm.segmentConfigs.length >= 40) {
+      setSegmentActionError('وصلت للحد الأقصى لعدد الفقرات (40).');
+      return;
+    }
+
+    const existingKeys = new Set(schForm.segmentConfigs.map((s) => s.key));
+    const newSeg: ScheduleSegmentConfig = {
+      key: generateCustomSegmentKey(cleanLabel, existingKeys),
+      label: cleanLabel,
+      isCustom: true,
+      defaultEnabled: true,
+    };
+    const nextConfigs = [...schForm.segmentConfigs, newSeg];
+    setSchForm((prev) => ({
+      ...prev,
+      segmentConfigs: nextConfigs,
+      segmentDetails: {
+        ...prev.segmentDetails,
+        [newSeg.key]: createEmptySegmentAssignment(true),
+      },
+    }));
+    setNewSegmentName('');
+    setShowAddSegmentForm(false);
+
+    try {
+      await updateWorkspaceScheduleSegmentsInFirestore(workspace.id, nextConfigs);
+    } catch {
+      // will also be persisted when saving the schedule
+    }
+  };
+
+  const handleRemoveSegment = async (segKey: string) => {
+    setSegmentActionError('');
+    const nextConfigs = schForm.segmentConfigs.filter((s) => s.key !== segKey);
+    setSchForm((prev) => {
+      const nextDetails = { ...prev.segmentDetails };
+      delete nextDetails[segKey];
+      return {
+        ...prev,
+        segmentConfigs: nextConfigs,
+        segmentDetails: nextDetails,
+      };
+    });
+
+    try {
+      await updateWorkspaceScheduleSegmentsInFirestore(workspace.id, nextConfigs);
+    } catch {
+      // will also be persisted when saving the schedule
+    }
+  };
+
+  const handleRestoreDefaultSegments = async () => {
+    setSegmentActionError('');
+    const defaults = DEFAULT_SEGMENTS.map((s) => ({ ...s }));
+    setSchForm((prev) => {
+      const nextDetails: ServiceSegmentDetailsMap = { ...prev.segmentDetails };
+      for (const seg of defaults) {
+        if (!nextDetails[seg.key]) {
+          nextDetails[seg.key] = createEmptySegmentAssignment(Boolean(seg.defaultEnabled));
+        }
+      }
+      return {
+        ...prev,
+        segmentConfigs: defaults,
+        segmentDetails: nextDetails,
+      };
+    });
+
+    try {
+      await updateWorkspaceScheduleSegmentsInFirestore(workspace.id, defaults);
+    } catch {
+      // will also be persisted when saving the schedule
+    }
   };
 
   const handleSaveSchedule = async (e: React.FormEvent) => {
@@ -277,10 +463,16 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
 
     setSaving(true);
     try {
-      const segmentsBool = SEGMENT_LABELS.reduce((acc, seg) => {
+      const segmentsBool = schForm.segmentConfigs.reduce((acc, seg) => {
         acc[seg.key] = Boolean(schForm.segmentDetails[seg.key]?.enabled);
         return acc;
-      }, {} as ServiceSegments);
+      }, {} as Record<string, boolean>);
+
+      const sanitizedDetails: ServiceSegmentDetailsMap = {};
+      for (const seg of schForm.segmentConfigs) {
+        sanitizedDetails[seg.key] =
+          schForm.segmentDetails[seg.key] || createEmptySegmentAssignment(false);
+      }
 
       const firstWithTitle =
         schForm.stageLessons.find((sl) => sl.lessonTitle.trim()) || schForm.stageLessons[0];
@@ -303,13 +495,15 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
           backupTeacherName: firstWithTitle?.backupTeacherName || '-- بدون خادم احتياطي --',
           stageLessons: schForm.stageLessons,
           segments: segmentsBool,
-          segmentDetails: schForm.segmentDetails,
+          segmentDetails: sanitizedDetails,
+          segmentConfigs: schForm.segmentConfigs,
           notes: schForm.notes.trim(),
         },
-        monthlySchedules
+        monthlySchedules,
+        schForm.segmentConfigs
       );
       setShowScheduleModal(false);
-      setFeedback('تم حفظ جدول الخدمة الأسبوعي بنجاح.');
+      setFeedback('تم حفظ جدول الخدمة الأسبوعي وتحديث قائمة الفقرات بنجاح.');
       await onRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر حفظ جدول الخدمة.');
@@ -718,8 +912,11 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
                         backupTeacherName: sch.backupTeacherName,
                       },
                     ];
-              const activeSegments = SEGMENT_LABELS.filter((seg) =>
-                sch.segmentDetails ? sch.segmentDetails[seg.key]?.enabled : sch.segments?.[seg.key]
+              const displaySegments = getScheduleDisplaySegments(sch);
+              const activeSegments = displaySegments.filter((seg) =>
+                sch.segmentDetails && seg.key in sch.segmentDetails
+                  ? Boolean(sch.segmentDetails[seg.key]?.enabled)
+                  : Boolean((sch.segments as Record<string, boolean> | undefined)?.[seg.key])
               );
 
               return (
@@ -1351,7 +1548,7 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
                   {schForm.id ? 'تعديل أسبوع في الجدول' : 'إضافة أسبوع جديد في الجدول'}
                 </h3>
                 <p className="text-xs text-[#755953] mt-0.5">
-                  تنظيم الدروس والآيات والخدام لكل مرحلة وفقرات اليوم الروحي السبعة
+                  تنظيم الدروس والآيات والخدام لكل مرحلة وفقرات اليوم الروحي
                 </p>
               </div>
               <button
@@ -1539,110 +1736,217 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
                 </div>
               </section>
 
-              {/* 3. 7 Optional Spiritual Day Segment Cards */}
+              {/* 3. Dynamic Flexible Spiritual Day Segment Cards */}
               <section className="space-y-3 pt-2 border-t border-[#EAE0D5]">
-                <h4 className="text-sm font-extrabold text-[#2C1813] flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[#A46714]" />
-                  <span>فقرات اليوم الروحي الاختيارية</span>
-                </h4>
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-[#A46714] shrink-0" />
+                    <h4 className="text-sm font-extrabold text-[#2C1813]">
+                      فقرات اليوم الروحي الاختيارية
+                    </h4>
+                    <span className="text-[11px] font-mono tabular-nums font-bold text-[#A46714] bg-[#FBF2D8]/80 border border-[#D4AF37]/30 px-2 py-0.5 rounded-full">
+                      {schForm.segmentConfigs.length}
+                    </span>
+                  </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                  {SEGMENT_LABELS.map((seg) => {
-                    const detail = schForm.segmentDetails[seg.key];
-                    const updateSegment = (
-                      patch: Partial<ServiceSegmentDetailsMap[keyof ServiceSegments]>
-                    ) => {
-                      setSchForm((prev) => ({
-                        ...prev,
-                        segmentDetails: {
-                          ...prev.segmentDetails,
-                          [seg.key]: {
-                            ...prev.segmentDetails[seg.key],
-                            ...patch,
-                          },
-                        },
-                      }));
-                    };
-
-                    return (
-                      <div
-                        key={seg.key}
-                        className={`rounded-2xl border p-3.5 space-y-2.5 transition-colors ${
-                          detail.enabled
-                            ? 'bg-[#FFFDF9] border-[#D4AF37]/55'
-                            : 'bg-[#FAF6EE]/65 border-[#EAE0D5] opacity-75'
-                        }`}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!showAddSegmentForm && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSegmentActionError('');
+                          setShowAddSegmentForm(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#7A1523] hover:bg-[#620F1B] text-white text-xs font-bold transition-colors cursor-pointer"
                       >
-                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#EAE0D5]">
-                          <span className="font-extrabold text-xs text-[#2C1813]">
-                            {seg.label}
-                          </span>
-                          <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#7A1523] cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={detail.enabled}
-                              onChange={(e) => updateSegment({ enabled: e.target.checked })}
-                              className="w-4 h-4 accent-[#7A1523] cursor-pointer"
-                            />
-                            <span>مفعّلة</span>
-                          </label>
-                        </div>
-
-                        <div>
-                          <label className="block text-[11px] font-bold text-[#755953] mb-1">
-                            أساسي
-                          </label>
-                          <select
-                            disabled={!detail.enabled}
-                            value={detail.primaryServantId}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              const srv = servants.find((s) => s.id === val);
-                              updateSegment({
-                                primaryServantId: val,
-                                primaryServantName: srv?.fullName || '',
-                              });
-                            }}
-                            className="w-full bg-[#FAF6EE] border border-[#EAE0D5] disabled:opacity-60 rounded-xl px-2.5 py-1.5 text-xs"
-                          >
-                            <option value="">-- اختر الخادم --</option>
-                            {servants.map((srv) => (
-                              <option key={srv.id} value={srv.id}>
-                                {srv.fullName}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="block text-[11px] font-bold text-[#755953] mb-1">
-                            بديل / احتياطي
-                          </label>
-                          <select
-                            disabled={!detail.enabled}
-                            value={detail.backupServantId}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              const srv = servants.find((s) => s.id === val);
-                              updateSegment({
-                                backupServantId: val,
-                                backupServantName: srv?.fullName || '',
-                              });
-                            }}
-                            className="w-full bg-[#FAF6EE] border border-[#EAE0D5] disabled:opacity-60 rounded-xl px-2.5 py-1.5 text-xs"
-                          >
-                            <option value="">-- بدون بديل --</option>
-                            {servants.map((srv) => (
-                              <option key={srv.id} value={srv.id}>
-                                {srv.fullName}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-                    );
-                  })}
+                        <Plus className="w-3.5 h-3.5" />
+                        إضافة فقرة جديدة
+                      </button>
+                    )}
+                    {schForm.segmentConfigs.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRestoreDefaultSegments()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#EAE0D5] bg-[#FAF6EE] hover:bg-[#FBF2D8] text-xs font-bold text-[#755953] cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        استعادة الافتراضي
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {/* Inline Add Custom Segment Bar (Name Only) */}
+                {showAddSegmentForm && (
+                  <div className="p-3 rounded-2xl bg-[#FAF6EE] border border-[#D4AF37]/50 flex flex-col sm:flex-row sm:items-center gap-2.5">
+                    <input
+                      type="text"
+                      value={newSegmentName}
+                      onChange={(e) => {
+                        setNewSegmentName(e.target.value);
+                        if (segmentActionError) setSegmentActionError('');
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleAddCustomSegment();
+                        } else if (e.key === 'Escape') {
+                          setShowAddSegmentForm(false);
+                          setNewSegmentName('');
+                          setSegmentActionError('');
+                        }
+                      }}
+                      placeholder="اكتب اسم الفقرة (مثال: ترانيم، مسابقة كتابية، ألحان)..."
+                      autoFocus
+                      maxLength={80}
+                      className="flex-1 bg-[#FFFDF9] border border-[#EAE0D5] focus:border-[#7A1523] focus:outline-none rounded-xl px-3.5 py-2 text-xs sm:text-sm text-[#2C1813]"
+                    />
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void handleAddCustomSegment()}
+                        className="px-4 py-2 rounded-xl bg-[#7A1523] hover:bg-[#620F1B] text-white text-xs font-bold cursor-pointer"
+                      >
+                        إضافة
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAddSegmentForm(false);
+                          setNewSegmentName('');
+                          setSegmentActionError('');
+                        }}
+                        className="px-3 py-2 rounded-xl border border-[#EAE0D5] bg-[#FFFDF9] hover:bg-[#FAF6EE] text-xs font-bold text-[#755953] cursor-pointer"
+                      >
+                        إلغاء
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {segmentActionError && (
+                  <p className="text-xs font-bold text-[#7A1523]">{segmentActionError}</p>
+                )}
+
+                {schForm.segmentConfigs.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-[#EAE0D5] bg-[#FAF6EE]/50 p-6 text-center text-xs text-[#755953] space-y-2">
+                    <p>لا توجد فقرات مضافة حالياً. اضغط «إضافة فقرة جديدة» أو استعد الفقرات الافتراضية.</p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                    {schForm.segmentConfigs.map((seg) => {
+                      const detail =
+                        schForm.segmentDetails[seg.key] || createEmptySegmentAssignment(false);
+                      const updateSegment = (patch: Partial<ServiceSegmentAssignment>) => {
+                        setSchForm((prev) => ({
+                          ...prev,
+                          segmentDetails: {
+                            ...prev.segmentDetails,
+                            [seg.key]: {
+                              ...(prev.segmentDetails[seg.key] || createEmptySegmentAssignment(false)),
+                              ...patch,
+                            },
+                          },
+                        }));
+                      };
+
+                      return (
+                        <div
+                          key={seg.key}
+                          className={`rounded-2xl border p-3.5 space-y-2.5 transition-colors ${
+                            detail.enabled
+                              ? 'bg-[#FFFDF9] border-[#D4AF37]/55'
+                              : 'bg-[#FAF6EE]/65 border-[#EAE0D5] opacity-80'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#EAE0D5]">
+                            <span className="font-extrabold text-xs text-[#2C1813] min-w-0 break-words flex-1">
+                              {seg.label}
+                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#7A1523] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={detail.enabled}
+                                  onChange={(e) => updateSegment({ enabled: e.target.checked })}
+                                  className="w-4 h-4 accent-[#7A1523] cursor-pointer"
+                                />
+                                <span>مفعّلة</span>
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => void handleRemoveSegment(seg.key)}
+                                className="p-1 rounded-lg text-[#755953] hover:text-[#7A1523] hover:bg-[#FDF2F4] transition-colors cursor-pointer"
+                                title={`حذف فقرة ${seg.label}`}
+                                aria-label={`حذف فقرة ${seg.label}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-bold text-[#755953] mb-1">
+                              أساسي
+                            </label>
+                            <select
+                              disabled={!detail.enabled}
+                              value={detail.primaryServantId}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const srv = servants.find((s) => s.id === val);
+                                updateSegment({
+                                  primaryServantId: val,
+                                  primaryServantName: srv?.fullName || '',
+                                });
+                              }}
+                              className="w-full bg-[#FAF6EE] border border-[#EAE0D5] disabled:opacity-60 rounded-xl px-2.5 py-1.5 text-xs"
+                            >
+                              <option value="">-- اختر الخادم --</option>
+                              {servants.map((srv) => (
+                                <option key={srv.id} value={srv.id}>
+                                  {srv.fullName}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-bold text-[#755953] mb-1">
+                              بديل / احتياطي
+                            </label>
+                            <select
+                              disabled={!detail.enabled}
+                              value={detail.backupServantId}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const srv = servants.find((s) => s.id === val);
+                                updateSegment({
+                                  backupServantId: val,
+                                  backupServantName: srv?.fullName || '',
+                                });
+                              }}
+                              className="w-full bg-[#FAF6EE] border border-[#EAE0D5] disabled:opacity-60 rounded-xl px-2.5 py-1.5 text-xs"
+                            >
+                              <option value="">-- بدون بديل --</option>
+                              {servants.map((srv) => (
+                                <option key={srv.id} value={srv.id}>
+                                  {srv.fullName}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {workspaceDefaultSegments.length === 0 && schForm.segmentConfigs.length === 0 && (
+                  <p className="text-[11px] text-[#755953]">
+                    لن تظهر فقرات إضافية في الأسابيع القادمة إلا عند إضافتها أو استعادة الافتراضي.
+                  </p>
+                )}
               </section>
 
               {/* 4. Notes & Supplies */}

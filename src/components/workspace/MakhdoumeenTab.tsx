@@ -310,98 +310,130 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
         </div>
       </div>
 
-      {/* Students Table */}
-      <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-2xl overflow-hidden">
-        {filteredStudents.length === 0 ? (
-          <div className="p-12 text-center text-sm text-[#755953]">
-            لا يوجد مخدومون مطابقون. أضف أول مخدوم أو استورد كشف Excel.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-right text-sm">
-              <thead className="bg-[#FAF6EE] border-b border-[#EAE0D5] text-xs text-[#755953]">
-                <tr>
-                  <th className="py-3 px-4 font-bold">المخدوم</th>
-                  <th className="py-3 px-4 font-bold">المرحلة</th>
-                  <th className="py-3 px-4 font-bold">هاتف ولي الأمر</th>
-                  <th className="py-3 px-4 font-bold">النقاط</th>
-                  <th className="py-3 px-4 font-bold">الحضور</th>
-                  <th className="py-3 px-4 font-bold text-left">تواصل</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#EAE0D5]">
-                {filteredStudents.map((s) => (
-                  <tr
-                    key={s.id}
-                    onClick={() => {
-                      setOriginalStudentUsername(s.username);
-                      setSelectedStudent({ ...s });
-                    }}
-                    className="hover:bg-[#FAF6EE]/70 transition-colors cursor-pointer"
-                  >
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-3">
-                        {s.avatarUrl ? (
-                          <img
-                            src={s.avatarUrl}
-                            alt={s.fullName}
-                            referrerPolicy="no-referrer"
-                            className="w-9 h-9 rounded-xl object-cover border border-[#EAE0D5]"
-                          />
-                        ) : (
-                          <div className="w-9 h-9 rounded-xl bg-[#FDF2F4] text-[#7A1523] flex items-center justify-center">
-                            <User className="w-4 h-4" />
+      {/* Students Responsive Cards Grid */}
+      {filteredStudents.length === 0 ? (
+        <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-2xl p-12 text-center text-sm text-[#755953]">
+          لا يوجد مخدومون مطابقون. أضف أول مخدوم أو استورد كشف Excel.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredStudents.map((s) => {
+            const contactPhone = s.parentPhone || s.phone;
+            const attendanceRate = s.evaluations?.attendanceRate ?? 0;
+            const pointsCount = s.points ?? 0;
+
+            return (
+              <article
+                key={s.id}
+                className="bg-white rounded-2xl border border-[#EAE0D5] p-4 shadow-sm flex flex-col justify-between gap-3.5 hover:border-[#D4AF37]/70 transition-colors"
+              >
+                <div className="space-y-3">
+                  {/* Avatar + Name + Username */}
+                  <div className="flex items-start gap-3">
+                    {s.avatarUrl ? (
+                      <img
+                        src={s.avatarUrl}
+                        alt={s.fullName}
+                        referrerPolicy="no-referrer"
+                        className="w-12 h-12 rounded-xl object-cover border border-[#EAE0D5] shrink-0"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-xl bg-[#FDF2F4] border border-[#EAE0D5] text-[#7A1523] flex items-center justify-center shrink-0">
+                        <User className="w-5 h-5" />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <h3 className="font-bold text-sm text-[#2C1813] leading-snug break-words">
+                        {s.fullName}
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {s.username && (
+                          <span
+                            dir="ltr"
+                            className="inline-block text-[11px] font-mono text-[#755953] bg-[#FAF6EE] border border-[#EAE0D5] rounded-md px-1.5 py-0.5 truncate max-w-full"
+                          >
+                            @{s.username}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Grade + Parent Phone with Quick Actions */}
+                  <div className="space-y-2 pt-2.5 border-t border-[#EAE0D5]/80 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#755953] shrink-0">المرحلة:</span>
+                      <span className="font-bold text-[#A46714] truncate">{s.grade}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#755953] shrink-0">ولي الأمر:</span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          dir="ltr"
+                          className="font-mono tabular-nums text-[#2C1813] truncate"
+                        >
+                          {contactPhone || '—'}
+                        </span>
+                        {contactPhone && (
+                          <div className="inline-flex items-center gap-1 shrink-0">
+                            <a
+                              href={`tel:${contactPhone}`}
+                              className="p-1.5 rounded-lg border border-[#EAE0D5] hover:border-[#7A1523] hover:bg-[#FAF6EE] text-[#2C1813] transition-colors"
+                              title="اتصال هاتفي"
+                            >
+                              <Phone className="w-3.5 h-3.5" />
+                            </a>
+                            <a
+                              href={buildWhatsAppUrl(
+                                contactPhone,
+                                `سلام ونعمة، نطمئن على ${s.fullName} من خدمة ${workspace.className}.`
+                              )}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="p-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 transition-colors"
+                              title="مراسلة واتساب"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                            </a>
                           </div>
                         )}
-                        <div>
-                          <p className="font-bold text-[#2C1813]">{s.fullName}</p>
-                          <p className="text-[11px] font-mono text-[#755953]">@{s.username}</p>
-                        </div>
                       </div>
-                    </td>
-                    <td className="py-3 px-4 text-xs text-[#755953]">{s.grade}</td>
-                    <td className="py-3 px-4 text-xs font-mono tabular-nums text-[#2C1813]">
-                      {s.parentPhone || s.phone || '—'}
-                    </td>
-                    <td className="py-3 px-4 font-mono tabular-nums font-black text-[#A46714]">
-                      {s.points}
-                    </td>
-                    <td className="py-3 px-4 font-mono tabular-nums font-bold text-[#7A1523]">
-                      {s.evaluations.attendanceRate}%
-                    </td>
-                    <td
-                      className="py-3 px-4 text-left"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {(s.parentPhone || s.phone) && (
-                        <div className="inline-flex items-center gap-1.5">
-                          <a
-                            href={`tel:${s.parentPhone || s.phone}`}
-                            className="p-1.5 rounded-lg border border-[#EAE0D5] hover:border-[#7A1523] text-[#2C1813]"
-                          >
-                            <Phone className="w-3.5 h-3.5" />
-                          </a>
-                          <a
-                            href={buildWhatsAppUrl(
-                              s.parentPhone || s.phone,
-                              `سلام ونعمة، نطمئن على ${s.fullName} من خدمة ${workspace.className}.`
-                            )}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="p-1.5 rounded-lg border border-[#EAE0D5] hover:border-emerald-600 text-emerald-700"
-                          >
-                            <MessageCircle className="w-3.5 h-3.5" />
-                          </a>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                    </div>
+                  </div>
+
+                  {/* Stats Pills: Attendance % & Points */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded-xl bg-[#FDF2F4]/70 border border-[#7A1523]/15 px-3 py-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#755953]">الحضور</span>
+                      <span className="text-sm font-black font-mono tabular-nums text-[#7A1523]">
+                        {attendanceRate}%
+                      </span>
+                    </div>
+                    <div className="rounded-xl bg-[#FBF2D8]/65 border border-[#D4AF37]/30 px-3 py-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#755953]">النقاط</span>
+                      <span className="text-sm font-black font-mono tabular-nums text-[#A46714]">
+                        {pointsCount}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Edit Profile Action Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOriginalStudentUsername(s.username);
+                    setSelectedStudent({ ...s });
+                  }}
+                  className="w-full py-2 rounded-xl border border-[#EAE0D5] bg-[#FFFDF9] hover:bg-[#FAF6EE] hover:border-[#7A1523]/30 text-xs font-bold text-[#2C1813] transition-colors cursor-pointer"
+                >
+                  تعديل الملف الشخصي
+                </button>
+              </article>
+            );
+          })}
+        </div>
+      )}
 
       {/* Student Detail Modal */}
       {selectedStudent && (

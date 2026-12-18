@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Building2,
   CheckCircle2,
@@ -32,7 +32,9 @@ import {
 import {
   createWorkspaceInFirestore,
   deleteWorkspaceCascadeInFirestore,
+  type OwnerLeaderAccountItem,
   subscribeOwnerApplicants,
+  subscribeOwnerLeaderAccounts,
   subscribeOwnerWorkspaces,
   toggleWorkspaceStatusInFirestore,
   updateApplicantStatusInFirestore,
@@ -57,6 +59,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<OwnerTab>('workspaces');
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [leaderItems, setLeaderItems] = useState<OwnerLeaderAccountItem[]>([]);
   const [applicants, setApplicants] = useState<SessionUser[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -126,6 +129,32 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       unsubApplicants();
     };
   }, []);
+
+  useEffect(() => {
+    const unsubLeaders = subscribeOwnerLeaderAccounts(
+      workspaces,
+      (items) => {
+        setLeaderItems(items);
+      },
+      () => {
+        // auxiliary head-servant reconciliation listener
+      }
+    );
+    return () => unsubLeaders();
+  }, [workspaces]);
+
+  const liveHeadByWorkspaceId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of leaderItems) {
+      if (item.account.role === 'head_servant' && item.account.fullName?.trim()) {
+        map.set(item.workspace.id, item.account.fullName.trim());
+      }
+    }
+    return map;
+  }, [leaderItems]);
+
+  const getDisplayedHeadServantName = (ws: Workspace) =>
+    liveHeadByWorkspaceId.get(ws.id) || ws.headServantName || 'غير محدد';
 
   const parseStagesFromConfig = (raw?: string, fallbackName?: string): WorkspaceStage[] => {
     const parts = (raw || '')
@@ -284,10 +313,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   const filteredWorkspaces = workspaces.filter((ws) => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
+    const headName = getDisplayedHeadServantName(ws);
     return (
       ws.className.toLowerCase().includes(q) ||
       ws.churchName.toLowerCase().includes(q) ||
-      ws.headServantName.toLowerCase().includes(q)
+      headName.toLowerCase().includes(q) ||
+      (ws.headServantName || '').toLowerCase().includes(q)
     );
   });
 
@@ -508,9 +539,11 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                       </div>
 
                       <div className="text-xs text-[#755953] space-y-1 pt-2 border-t border-[#EAE0D5]">
-                        <div className="flex items-center justify-between">
-                          <span>أمين الفصل:</span>
-                          <span className="font-bold text-[#2C1813]">{ws.headServantName}</span>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="shrink-0">أمين الفصل:</span>
+                          <span className="font-bold text-[#2C1813] truncate">
+                            {getDisplayedHeadServantName(ws)}
+                          </span>
                         </div>
                         <div className="flex items-center justify-between">
                           <span>المراحل ({getWorkspaceStageNames(ws).length}):</span>
