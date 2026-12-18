@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
   CheckCircle2,
@@ -8,6 +8,7 @@ import {
   PauseCircle,
   PlayCircle,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   Upload,
@@ -33,6 +34,7 @@ import {
   createWorkspaceInFirestore,
   deleteWorkspaceCascadeInFirestore,
   type OwnerLeaderAccountItem,
+  reconcileAllWorkspacesSSOTInFirestore,
   subscribeOwnerApplicants,
   subscribeOwnerLeaderAccounts,
   subscribeOwnerWorkspaces,
@@ -66,6 +68,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   const [error, setError] = useState('');
   const [bannerMsg, setBannerMsg] = useState('');
   const [selectedChatChannelId, setSelectedChatChannelId] = useState<string>('');
+  const [reconciling, setReconciling] = useState(false);
+  const reconciledIdsRef = useRef<Set<string>>(new Set());
 
   // Create Workspace Wizard Modal
   const [showWizard, setShowWizard] = useState(false);
@@ -155,6 +159,38 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
   const getDisplayedHeadServantName = (ws: Workspace) =>
     liveHeadByWorkspaceId.get(ws.id) || ws.headServantName || 'غير محدد';
+
+  const runSSOTReconciliation = async (targetWorkspaces: Workspace[], manual = false) => {
+    if (targetWorkspaces.length === 0) return;
+    if (manual) {
+      setReconciling(true);
+      setError('');
+    }
+    try {
+      const result = await reconcileAllWorkspacesSSOTInFirestore(targetWorkspaces);
+      if (result.totalFixes > 0) {
+        setBannerMsg(
+          `تمت مزامنة وتصحيح البيانات تلقائياً (${result.fixedWorkspaces} فصل · ${result.fixedAccounts} حساب) لتطابق المصدر الموحد.`
+        );
+      } else if (manual) {
+        setBannerMsg('جميع بيانات الفصول والحسابات متطابقة 100% بالفعل.');
+      }
+    } catch (err) {
+      if (manual) {
+        setError(err instanceof Error ? err.message : 'تعذر تنفيذ مزامنة البيانات.');
+      }
+    } finally {
+      if (manual) setReconciling(false);
+    }
+  };
+
+  useEffect(() => {
+    if (loading || workspaces.length === 0) return;
+    const unreconciled = workspaces.filter((ws) => !reconciledIdsRef.current.has(ws.id));
+    if (unreconciled.length === 0) return;
+    for (const ws of unreconciled) reconciledIdsRef.current.add(ws.id);
+    void runSSOTReconciliation(unreconciled, false);
+  }, [loading, workspaces]);
 
   const parseStagesFromConfig = (raw?: string, fallbackName?: string): WorkspaceStage[] => {
     const parts = (raw || '')
@@ -475,15 +511,27 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                   كل غرفة تمتلك قاعدة بيانات معزولة وهوية وشعاراً مستقلاً
                 </p>
               </div>
-              <div className="relative w-full sm:w-80">
-                <Search className="w-4 h-4 text-[#755953] absolute right-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="ابحث باسم الكنيسة أو الفصل أو الأمين..."
-                  className="w-full bg-[#FFFDF9] border border-[#EAE0D5] focus:border-[#7A1523] focus:outline-none rounded-xl pr-10 pl-4 py-2.5 text-sm"
-                />
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <div className="relative flex-1 sm:w-80">
+                  <Search className="w-4 h-4 text-[#755953] absolute right-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="ابحث باسم الكنيسة أو الفصل أو الأمين..."
+                    className="w-full bg-[#FFFDF9] border border-[#EAE0D5] focus:border-[#7A1523] focus:outline-none rounded-xl pr-10 pl-4 py-2.5 text-sm"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={reconciling || workspaces.length === 0}
+                  onClick={() => void runSSOTReconciliation(workspaces, true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#EAE0D5] bg-[#FFFDF9] hover:bg-[#FAF6EE] disabled:opacity-50 text-xs font-bold text-[#7A1523] shrink-0 cursor-pointer"
+                  title="مراجعة ومزامنة أسماء الأمناء والحسابات عبر جميع السجلات"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${reconciling ? 'animate-spin' : ''}`} />
+                  <span>{reconciling ? 'جاري المزامنة...' : 'مزامنة البيانات'}</span>
+                </button>
               </div>
             </div>
 

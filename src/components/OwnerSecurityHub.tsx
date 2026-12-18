@@ -221,24 +221,28 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
     });
   }, [leaderItems, leaderFilter, leaderSearch]);
 
+  const liveHeadByWorkspaceId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of leaderItems) {
+      if (item.account.role === 'head_servant' && item.account.fullName?.trim()) {
+        map.set(item.workspace.id, item.account.fullName.trim());
+      }
+    }
+    return map;
+  }, [leaderItems]);
+
   const filteredWorkspaces = useMemo(() => {
     const q = wsSearch.trim().toLowerCase();
     if (!q) return workspaces;
-    const liveHeadMap = new Map<string, string>();
-    for (const item of leaderItems) {
-      if (item.account.role === 'head_servant' && item.account.fullName?.trim()) {
-        liveHeadMap.set(item.workspace.id, item.account.fullName.trim());
-      }
-    }
     return workspaces.filter((ws) => {
-      const headName = liveHeadMap.get(ws.id) || ws.headServantName || '';
+      const headName = liveHeadByWorkspaceId.get(ws.id) || ws.headServantName || '';
       return (
         ws.className.toLowerCase().includes(q) ||
         ws.churchName.toLowerCase().includes(q) ||
         headName.toLowerCase().includes(q)
       );
     });
-  }, [workspaces, leaderItems, wsSearch]);
+  }, [workspaces, liveHeadByWorkspaceId, wsSearch]);
 
   const selectedWorkspace = useMemo(
     () => workspaces.find((w) => w.id === selectedWorkspaceId) || null,
@@ -987,7 +991,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                           </span>
                         </div>
                         <p className="text-[11px] text-[#755953] truncate mt-0.5">
-                          {ws.churchName} · {ws.headServantName}
+                          {ws.churchName} · {liveHeadByWorkspaceId.get(ws.id) || ws.headServantName || 'غير محدد'}
                         </p>
                         <p className="text-[11px] font-mono tabular-nums text-[#755953] mt-0.5">
                           {ws.servantCount} خادم · {ws.studentCount} مخدوم

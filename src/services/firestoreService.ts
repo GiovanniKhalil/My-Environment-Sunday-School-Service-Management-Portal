@@ -1095,23 +1095,55 @@ export function subscribeOwnerLeaderAccounts(
 
   const emitAll = () => {
     const merged: OwnerLeaderAccountItem[] = [];
-    for (const [wsId, list] of perWsAccounts.entries()) {
-      const ws = wsById.get(wsId);
-      if (!ws) continue;
+    for (const [wsId, ws] of wsById.entries()) {
+      const list = perWsAccounts.get(wsId) || [];
       const srvMap = perWsServants.get(wsId);
+      const seenProfileIds = new Set<string>();
+
       for (const rawAccount of list) {
         const srv = srvMap?.get(rawAccount.linkedProfileId);
         let account = rawAccount;
-        if (srv && (srv.updatedAt || '') > (rawAccount.updatedAt || '')) {
+        if (srv) {
+          seenProfileIds.add(srv.id);
+          // Profile doc (servants) is the SSOT for identity fields; password resets only bump accounts.updatedAt
           account = {
             ...rawAccount,
-            fullName: srv.fullName || rawAccount.fullName,
+            fullName: srv.fullName?.trim() || rawAccount.fullName,
             phone: srv.phone !== undefined ? srv.phone : rawAccount.phone,
-            username: srv.username || rawAccount.username,
+            username: srv.username?.trim() || rawAccount.username,
             role: srv.role || rawAccount.role,
           };
         }
-        merged.push({ account, workspace: ws });
+        if (account.role === 'head_servant' || account.role === 'assistant_head') {
+          merged.push({ account, workspace: ws });
+        }
+      }
+
+      // Surface any head_servant / assistant_head present in servants even if accounts doc drifted or is absent
+      if (srvMap) {
+        for (const srv of srvMap.values()) {
+          if (
+            !seenProfileIds.has(srv.id) &&
+            (srv.role === 'head_servant' || srv.role === 'assistant_head')
+          ) {
+            merged.push({
+              account: {
+                id: `acc_${srv.id}`,
+                workspaceId: wsId,
+                username: srv.username || '',
+                role: srv.role,
+                fullName: srv.fullName || '',
+                phone: srv.phone || '',
+                linkedProfileId: srv.id,
+                mustChangePassword: false,
+                isActive: true,
+                createdAt: srv.createdAt || '',
+                updatedAt: srv.updatedAt || '',
+              },
+              workspace: ws,
+            });
+          }
+        }
       }
     }
     merged.sort((a, b) => {
@@ -1125,13 +1157,9 @@ export function subscribeOwnerLeaderAccounts(
 
   const unsubs: Unsubscribe[] = [];
   for (const ws of workspaces) {
-    const qAcc = query(
-      collection(db, 'workspaces', ws.id, 'accounts'),
-      where('role', 'in', ['head_servant', 'assistant_head'])
-    );
     unsubs.push(
       onSnapshot(
-        qAcc,
+        collection(db, 'workspaces', ws.id, 'accounts'),
         (snap) => {
           perWsAccounts.set(
             ws.id,
@@ -1188,22 +1216,22 @@ export function subscribeWorkspaceAccounts(
       .map((acc) => {
         if (acc.role === 'student') {
           const stu = stuMap.get(acc.linkedProfileId);
-          if (stu && (stu.updatedAt || '') > (acc.updatedAt || '')) {
+          if (stu) {
             return {
               ...acc,
-              fullName: stu.fullName || acc.fullName,
+              fullName: stu.fullName?.trim() || acc.fullName,
               phone: stu.phone || stu.parentPhone || acc.phone,
-              username: stu.username || acc.username,
+              username: stu.username?.trim() || acc.username,
             };
           }
         } else {
           const srv = srvMap.get(acc.linkedProfileId);
-          if (srv && (srv.updatedAt || '') > (acc.updatedAt || '')) {
+          if (srv) {
             return {
               ...acc,
-              fullName: srv.fullName || acc.fullName,
+              fullName: srv.fullName?.trim() || acc.fullName,
               phone: srv.phone !== undefined ? srv.phone : acc.phone,
-              username: srv.username || acc.username,
+              username: srv.username?.trim() || acc.username,
               role: srv.role || acc.role,
             };
           }
@@ -3295,47 +3323,56 @@ export async function syncUnifiedAccountAcrossFirestore(
     }
   }
 
-  // 3. globalUsers & globalUsers/private/info
-  if (payload.restrictSelfFields) {
-    ops.push({
-      type: 'update',
-      ref: doc(db, 'globalUsers', userId),
-      data: {
-        fullName: nextFullName,
-        updatedAt: nowIso,
-      },
-    });
-  } else if (!includeRoleAndStatus && wasStudent && willBeStudent) {
-    ops.push({
-      type: 'update',
-      ref: doc(db, 'globalUsers', userId),
-      data: stripUndefined({
-        username: effectiveUsername || undefined,
-        fullName: nextFullName,
-        updatedAt: nowIso,
-      }),
-    });
-  } else {
-    ops.push({
-      type: 'update',
-      ref: doc(db, 'globalUsers', userId),
-      data: stripUndefined({
-        username: effectiveUsername || undefined,
-        fullName: nextFullName,
-        role: nextRole,
-        status: nextStatus,
-        updatedAt: nowIso,
-      }),
-    });
+  // 3. globalUsers & globalUsers/private/info (safe check prevents batch failure on legacy missing docs)
+  const [globalUserSnap, globalUserPrivSnap] = await Promise.all([
+    getDoc(doc(db, 'globalUsers', userId)).catch(() => null),
+    getDoc(doc(db, 'globalUsers', userId, 'private', 'info')).catch(() => null),
+  ]);
+
+  if (globalUserSnap?.exists()) {
+    if (payload.restrictSelfFields) {
+      ops.push({
+        type: 'update',
+        ref: doc(db, 'globalUsers', userId),
+        data: {
+          fullName: nextFullName,
+          updatedAt: nowIso,
+        },
+      });
+    } else if (!includeRoleAndStatus && wasStudent && willBeStudent) {
+      ops.push({
+        type: 'update',
+        ref: doc(db, 'globalUsers', userId),
+        data: stripUndefined({
+          username: effectiveUsername || undefined,
+          fullName: nextFullName,
+          updatedAt: nowIso,
+        }),
+      });
+    } else {
+      ops.push({
+        type: 'update',
+        ref: doc(db, 'globalUsers', userId),
+        data: stripUndefined({
+          username: effectiveUsername || undefined,
+          fullName: nextFullName,
+          role: nextRole,
+          status: nextStatus,
+          updatedAt: nowIso,
+        }),
+      });
+    }
   }
 
-  ops.push({
-    type: 'update',
-    ref: doc(db, 'globalUsers', userId, 'private', 'info'),
-    data: {
-      phone: nextPhone,
-    },
-  });
+  if (globalUserPrivSnap?.exists()) {
+    ops.push({
+      type: 'update',
+      ref: doc(db, 'globalUsers', userId, 'private', 'info'),
+      data: {
+        phone: nextPhone,
+      },
+    });
+  }
 
   // 4. loginDirectory (+ phoneProofVerifier recomputation & key rotation)
   if (oldDirData) {
@@ -4129,6 +4166,282 @@ export async function deleteCustomGroupInFirestore(
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `environmentChat/${channel.id}`);
   }
+}
+
+export interface SSOTReconciliationResult {
+  fixedWorkspaces: number;
+  fixedAccounts: number;
+  totalFixes: number;
+}
+
+/**
+ * Safely reconciles drift between workspace parent metadata (headServantId,
+ * headServantName, servantCount, studentCount) and the 5 user collections
+ * (servants, accounts, students, globalUsers, globalUsers/private/info, loginDirectory).
+ * Only writes documents that are actually out of sync.
+ */
+export async function reconcileAllWorkspacesSSOTInFirestore(
+  workspaces: Workspace[]
+): Promise<SSOTReconciliationResult> {
+  let fixedWorkspaces = 0;
+  let fixedAccounts = 0;
+  const ops: BatchOp[] = [];
+  const nowIso = new Date().toISOString();
+
+  for (const ws of workspaces) {
+    const [servantsSnap, accountsSnap, studentsSnap] = await Promise.all([
+      getDocs(collection(db, 'workspaces', ws.id, 'servants')),
+      getDocs(collection(db, 'workspaces', ws.id, 'accounts')),
+      getDocs(collection(db, 'workspaces', ws.id, 'students')),
+    ]);
+
+    const servants = servantsSnap.docs.map((d) => d.data() as Servant);
+    const accounts = accountsSnap.docs.map((d) => d.data() as WorkspaceAccount);
+    const students = studentsSnap.docs.map((d) => d.data() as Student);
+
+    const accByProfileId = new Map<string, WorkspaceAccount>();
+    for (const acc of accounts) {
+      if (acc.linkedProfileId) accByProfileId.set(acc.linkedProfileId, acc);
+    }
+
+    // 1. Reconcile Servants <-> Accounts <-> globalUsers <-> loginDirectory
+    for (const srv of servants) {
+      const acc = accByProfileId.get(srv.id);
+      if (!acc) continue;
+
+      // Profile doc (servants) is the SSOT for identity fields; password resets only bump accounts.updatedAt
+      const authName = (srv.fullName || acc.fullName || '').trim();
+      const authPhone = (srv.phone !== undefined ? srv.phone : acc.phone || '').trim();
+      const authUsername = (srv.username || acc.username || '').trim();
+      const authRole = (srv.role || (acc.role !== 'student' ? acc.role : 'servant')) as
+        | 'head_servant'
+        | 'assistant_head'
+        | 'servant';
+
+      const srvDrift =
+        srv.fullName !== authName ||
+        (srv.phone || '') !== authPhone ||
+        (srv.username || '') !== authUsername ||
+        srv.role !== authRole;
+
+      const accDrift =
+        acc.fullName !== authName ||
+        (acc.phone || '') !== authPhone ||
+        (acc.username || '') !== authUsername ||
+        acc.role !== authRole;
+
+      let accountHadFix = false;
+
+      if (srvDrift) {
+        ops.push({
+          type: 'update',
+          ref: doc(db, 'workspaces', ws.id, 'servants', srv.id),
+          data: {
+            fullName: authName,
+            phone: authPhone,
+            username: authUsername,
+            role: authRole,
+            updatedAt: nowIso,
+          },
+        });
+        accountHadFix = true;
+      }
+      if (accDrift) {
+        ops.push({
+          type: 'update',
+          ref: doc(db, 'workspaces', ws.id, 'accounts', acc.id),
+          data: {
+            fullName: authName,
+            phone: authPhone,
+            username: authUsername,
+            role: authRole,
+            updatedAt: nowIso,
+          },
+        });
+        accountHadFix = true;
+      }
+
+      // Check linked loginDirectory & globalUsers even if servants & accounts already agree
+      const oldUserCandidates = Array.from(
+        new Set([srv.username?.trim(), acc.username?.trim(), authUsername].filter(Boolean))
+      );
+      let resolvedUserId = `usr_${srv.id}`;
+      let foundDir: LoginDirectoryEntry | null = null;
+      let foundDirKey = '';
+
+      for (const candidate of oldUserCandidates) {
+        const key = toLoginKey(candidate);
+        const snap = await getDoc(doc(db, 'loginDirectory', key)).catch(() => null);
+        if (snap?.exists()) {
+          foundDir = snap.data() as LoginDirectoryEntry;
+          foundDirKey = key;
+          resolvedUserId = foundDir.userId || resolvedUserId;
+          break;
+        }
+      }
+
+      const [guSnap, privSnap] = await Promise.all([
+        getDoc(doc(db, 'globalUsers', resolvedUserId)).catch(() => null),
+        getDoc(doc(db, 'globalUsers', resolvedUserId, 'private', 'info')).catch(() => null),
+      ]);
+
+      if (guSnap?.exists()) {
+        const guData = guSnap.data() as GlobalUser;
+        if (
+          guData.fullName !== authName ||
+          guData.username !== authUsername ||
+          guData.role !== authRole
+        ) {
+          ops.push({
+            type: 'update',
+            ref: doc(db, 'globalUsers', resolvedUserId),
+            data: {
+              fullName: authName,
+              username: authUsername,
+              role: authRole,
+              updatedAt: nowIso,
+            },
+          });
+          accountHadFix = true;
+        }
+      }
+
+      if (privSnap?.exists()) {
+        const privData = privSnap.data() as { phone?: string };
+        if ((privData.phone || '') !== authPhone) {
+          ops.push({
+            type: 'update',
+            ref: doc(db, 'globalUsers', resolvedUserId, 'private', 'info'),
+            data: { phone: authPhone },
+          });
+          accountHadFix = true;
+        }
+      }
+
+      if (foundDir && foundDirKey) {
+        const newKey = authUsername ? toLoginKey(authUsername) : foundDirKey;
+        const normPhone = normalizePhone(authPhone);
+        const nextPhoneVerifier = normPhone
+          ? await sha256Hex(await sha256Hex(`${foundDir.salt}:${normPhone}:phone-proof`))
+          : '';
+        if (newKey !== foundDirKey && authUsername) {
+          const targetSnap = await getDoc(doc(db, 'loginDirectory', newKey)).catch(() => null);
+          if (!targetSnap?.exists()) {
+            const rotated: LoginDirectoryEntry = stripUndefined({
+              ...foundDir,
+              loginKey: newKey,
+              username: authUsername,
+              fullName: authName,
+              role: authRole,
+              phoneProofVerifier: nextPhoneVerifier,
+              updatedAt: nowIso,
+            });
+            ops.push({ type: 'set', ref: doc(db, 'loginDirectory', newKey), data: { ...rotated } });
+            ops.push({ type: 'delete', ref: doc(db, 'loginDirectory', foundDirKey) });
+            accountHadFix = true;
+          }
+        } else if (
+          foundDir.fullName !== authName ||
+          foundDir.role !== authRole ||
+          (foundDir.phoneProofVerifier || '') !== nextPhoneVerifier
+        ) {
+          ops.push({
+            type: 'update',
+            ref: doc(db, 'loginDirectory', foundDirKey),
+            data: {
+              fullName: authName,
+              role: authRole,
+              phoneProofVerifier: nextPhoneVerifier,
+              updatedAt: nowIso,
+            },
+          });
+          accountHadFix = true;
+        }
+      }
+
+      if (accountHadFix) {
+        // Reflect authoritative role/name in memory when checking workspace headServant below
+        srv.fullName = authName;
+        srv.phone = authPhone;
+        srv.username = authUsername;
+        srv.role = authRole;
+        fixedAccounts += 1;
+      }
+    }
+
+    // 2. Reconcile Students <-> Accounts
+    for (const stu of students) {
+      const acc = accByProfileId.get(stu.id);
+      if (!acc) continue;
+      const stuContactPhone = (stu.phone || stu.parentPhone || '').trim();
+      const stuDrift =
+        acc.fullName !== stu.fullName ||
+        (acc.phone || '') !== stuContactPhone ||
+        (acc.username || '') !== (stu.username || '');
+      if (stuDrift && stu.fullName.trim()) {
+        ops.push({
+          type: 'update',
+          ref: doc(db, 'workspaces', ws.id, 'accounts', acc.id),
+          data: {
+            fullName: stu.fullName.trim(),
+            phone: stuContactPhone,
+            username: (stu.username || acc.username || '').trim(),
+            updatedAt: nowIso,
+          },
+        });
+        fixedAccounts += 1;
+      }
+    }
+
+    // 3. Reconcile Parent Workspace doc (headServantId, headServantName, servantCount, studentCount)
+    const headCandidates = servants.filter((s) => s.role === 'head_servant');
+    headCandidates.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    const trueHead =
+      headCandidates.find((s) => s.id === ws.headServantId) || headCandidates[0] || null;
+
+    const expectedHeadId = trueHead?.id || '';
+    const expectedHeadName = trueHead?.fullName?.trim() || '';
+    const expectedServantCount = servants.length;
+    const expectedStudentCount = students.length;
+
+    const wsPatch: Record<string, unknown> = {};
+    if ((ws.headServantId || '') !== expectedHeadId) {
+      wsPatch.headServantId = expectedHeadId;
+    }
+    if ((ws.headServantName || '') !== expectedHeadName) {
+      wsPatch.headServantName = expectedHeadName;
+    }
+    if ((ws.servantCount ?? -1) !== expectedServantCount) {
+      wsPatch.servantCount = expectedServantCount;
+    }
+    if ((ws.studentCount ?? -1) !== expectedStudentCount) {
+      wsPatch.studentCount = expectedStudentCount;
+    }
+
+    if (Object.keys(wsPatch).length > 0) {
+      wsPatch.updatedAt = nowIso;
+      ops.push({
+        type: 'update',
+        ref: doc(db, 'workspaces', ws.id),
+        data: wsPatch,
+      });
+      fixedWorkspaces += 1;
+    }
+  }
+
+  if (ops.length > 0) {
+    try {
+      await commitBatchOps(ops);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'workspaces/ssot-reconciliation');
+    }
+  }
+
+  return {
+    fixedWorkspaces,
+    fixedAccounts,
+    totalFixes: fixedWorkspaces + fixedAccounts,
+  };
 }
 
 export async function updateWorkspaceActionPresetsInFirestore(
