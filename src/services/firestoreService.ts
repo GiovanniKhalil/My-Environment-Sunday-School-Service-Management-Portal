@@ -89,6 +89,73 @@ export async function sha256Hex(input: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+const PASSWORD_HASH_PREFIX = 'v2';
+const PASSWORD_HASH_ITERATIONS = 120000;
+
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export async function derivePasswordHash(
+  password: string,
+  salt: string,
+  iterations = PASSWORD_HASH_ITERATIONS
+): Promise<string> {
+  const enc = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const derivedBits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: enc.encode(`kdm:${salt}`),
+      iterations,
+      hash: 'SHA-512',
+    },
+    keyMaterial,
+    256
+  );
+  const hex = Array.from(new Uint8Array(derivedBits), (b) => b.toString(16).padStart(2, '0')).join(
+    ''
+  );
+  return `${PASSWORD_HASH_PREFIX}$${iterations}$${hex}`;
+}
+
+export async function verifyStoredPasswordHash(
+  password: string,
+  salt: string,
+  storedHash: string
+): Promise<{ valid: boolean; needsUpgrade: boolean }> {
+  if (!storedHash || !salt) return { valid: false, needsUpgrade: false };
+  if (storedHash.startsWith(`${PASSWORD_HASH_PREFIX}$`)) {
+    const parts = storedHash.split('$');
+    const parsedIterations = Number(parts[1]);
+    if (
+      parts.length === 3 &&
+      Number.isInteger(parsedIterations) &&
+      parsedIterations >= 10000 &&
+      parsedIterations <= 1000000
+    ) {
+      const candidate = await derivePasswordHash(password, salt, parsedIterations);
+      const valid = timingSafeEqual(candidate, storedHash);
+      return { valid, needsUpgrade: valid && parsedIterations < PASSWORD_HASH_ITERATIONS };
+    }
+    return { valid: false, needsUpgrade: false };
+  }
+  const legacyCandidate = await sha256Hex(`${salt}:${password}`);
+  const valid = timingSafeEqual(legacyCandidate, storedHash);
+  return { valid, needsUpgrade: valid };
+}
+
 export function generateSecureTempPassword(length = 8): string {
   const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
   const lower = 'abcdefghijkmnpqrstuvwxyz';
@@ -126,7 +193,7 @@ export async function computeCredentialHashes(
   phoneProofVerifier: string;
 }> {
   const salt = existingSalt || randomSalt();
-  const passwordHash = await sha256Hex(`${salt}:${password}`);
+  const passwordHash = await derivePasswordHash(password, salt);
   const claimProof = await sha256Hex(`${salt}:${password}:claim:${userId}`);
   const claimVerifier = await sha256Hex(claimProof);
   const normPhone = normalizePhone(phone);
@@ -340,7 +407,7 @@ export async function updateOwnerCredentialsInFirestore(
   }
 
   const salt = randomSalt();
-  const passwordHash = await sha256Hex(`${salt}:${cleanPass}`);
+  const passwordHash = await derivePasswordHash(cleanPass, salt);
   const claimProof = await sha256Hex(`${salt}:${cleanPass}:claim:owner_root`);
   const claimVerifier = await sha256Hex(claimProof);
   const nowIso = new Date().toISOString();
@@ -393,8 +460,9 @@ export async function loginOwnerWithUsernamePasswordInFirestore(
     throw new Error('اسم المستخدم أو كلمة المرور غير صحيحة.');
   }
 
-  const actualHash = await sha256Hex(`${credsDoc.salt}:${cleanPass}`);
-  if (actualHash !== credsDoc.passwordHash) {
+  const { valid: isOwnerPassValid, needsUpgrade: ownerNeedsUpgrade } =
+    await verifyStoredPasswordHash(cleanPass, credsDoc.salt, credsDoc.passwordHash);
+  if (!isOwnerPassValid) {
     throw new Error('اسم المستخدم أو كلمة المرور غير صحيحة.');
   }
 
@@ -417,6 +485,17 @@ export async function loginOwnerWithUsernamePasswordInFirestore(
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `activeSessions/${fbUser.uid}`);
+  }
+
+  if (ownerNeedsUpgrade) {
+    derivePasswordHash(cleanPass, credsDoc.salt)
+      .then((upgradedHash) =>
+        updateDoc(doc(db, 'system_config', 'owner_credentials'), {
+          passwordHash: upgradedHash,
+          updatedAt: nowIso,
+        })
+      )
+      .catch(() => {});
   }
 
   return ensureOwnerBootstrapInFirestore(fbUser);
@@ -547,8 +626,12 @@ export async function loginWithCredentials(
     throw new Error('بيانات الدخول غير صحيحة أو لم يتم تعيين كلمة مرور للحساب بعد.');
   }
 
-  const actualHash = await sha256Hex(`${entry.salt}:${cleanPassword}`);
-  if (actualHash !== entry.passwordHash) {
+  const { valid: isPassValid, needsUpgrade } = await verifyStoredPasswordHash(
+    cleanPassword,
+    entry.salt,
+    entry.passwordHash
+  );
+  if (!isPassValid) {
     throw new Error('اسم المستخدم أو كلمة المرور غير صحيحة.');
   }
 
@@ -591,6 +674,20 @@ export async function loginWithCredentials(
     }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `activeSessions/${fbUser.uid}`);
+  }
+
+  if (needsUpgrade) {
+    const entryRef = entry;
+    derivePasswordHash(cleanPassword, entryRef.salt)
+      .then((upgradedHash) =>
+        Promise.allSettled([
+          updateDoc(dirRef, { passwordHash: upgradedHash, updatedAt: nowIso }),
+          updateDoc(doc(db, 'globalUsers', entryRef.userId, 'private', 'info'), {
+            passwordHash: upgradedHash,
+          }),
+        ])
+      )
+      .catch(() => {});
   }
 
   let workspace: Workspace | null = null;

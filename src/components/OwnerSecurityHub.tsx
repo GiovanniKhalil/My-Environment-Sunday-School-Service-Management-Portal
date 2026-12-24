@@ -102,7 +102,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
       setOwnerIssuedPass(cleanPass);
       setEditingOwner(false);
       setOwnerPasswordInput('');
-      setFeedback('تم تحديث بيانات دخول صاحب المنصة وتشفير كلمة المرور بخوارزمية SHA-256 بنجاح.');
+      setFeedback('تم تحديث بيانات دخول صاحب المنصة وحفظ كلمة المرور بنجاح.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحديث بيانات صاحب المنصة.');
     } finally {
@@ -299,7 +299,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
       }
       setShowAddLeader(false);
       setFeedback(
-        `تم إنشاء حساب ${leaderForm.fullName} في «${targetWs.className}» بكلمة مرور مؤقتة مشفرة SHA-256 (${leaderForm.tempPassword}).`
+        `تم إنشاء حساب ${leaderForm.fullName} في «${targetWs.className}» بكلمة مرور مؤقتة (${leaderForm.tempPassword}).`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر إنشاء حساب الأمين.');
@@ -321,7 +321,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
       setIssuedPasswords((prev) => ({ ...prev, [item.account.id]: clean }));
       setResetTargetId('');
       setFeedback(
-        `تم توليد وتشفير كلمة مرور مؤقتة (SHA-256) لحساب ${item.account.fullName} بنجاح.`
+        `تم توليد كلمة مرور مؤقتة لحساب ${item.account.fullName} بنجاح.`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تعيين كلمة المرور المؤقتة.');
@@ -397,7 +397,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
       `بيانات قيادة فصل ${item.workspace.className} (${item.workspace.churchName})`,
       `الاسم: ${item.account.fullName}`,
       `اسم المستخدم: ${item.account.username}`,
-      issued ? `كلمة المرور المؤقتة: ${issued}` : 'حالة كلمة المرور: مشفرة (SHA-256)',
+      issued ? `كلمة المرور المؤقتة: ${issued}` : 'حالة كلمة المرور: محمية',
     ];
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
@@ -426,7 +426,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
             إدارة الحسابات والأمان المركزية
           </h1>
           <p className="text-xs text-[#755953] mt-1">
-            تحكم كامل في حسابات أمناء الفصول ومساعديهم وحسابات كل فصل مع عزل Firestore التام وتشفير SHA-256
+            تحكم كامل في حسابات أمناء الفصول ومساعديهم وحسابات كل فصل مع عزل Firestore التام وحماية كلمات المرور
           </p>
         </div>
 
@@ -511,7 +511,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                     </span>
                   </div>
                   <p className="text-xs text-[#755953] font-mono mt-0.5">
-                    {currentUser.email || 'jovanni.ayman@gmail.com'} · الدخول المزدوج (Google + اسم المستخدم وكلمة مرور SHA-256)
+                    {currentUser.email || 'jovanni.ayman@gmail.com'} · الدخول المزدوج (Google + اسم المستخدم وكلمة المرور)
                   </p>
                 </div>
               </div>
@@ -541,13 +541,13 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                   </strong>
                 </div>
                 <div>
-                  <span className="text-[#755953] block">حالة كلمة المرور المشفرة (SHA-256):</span>
+                  <span className="text-[#755953] block">حالة كلمة المرور:</span>
                   <span
                     className={`font-bold mt-0.5 block ${
                       ownerHasPassword ? 'text-emerald-700' : 'text-[#A46714]'
                     }`}
                   >
-                    {ownerHasPassword ? 'مفعلة ومشفرة بنجاح' : 'غير مسجلة (يُرجى تعيين كلمة مرور)'}
+                    {ownerHasPassword ? 'مفعلة ومحمية بنجاح' : 'غير مسجلة (يُرجى تعيين كلمة مرور)'}
                   </span>
                   {ownerIssuedPass && (
                     <span className="text-[11px] font-mono text-[#2C1813] mt-1 block">
@@ -572,7 +572,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold mb-1">كلمة المرور الجديدة (SHA-256)</label>
+                    <label className="block text-xs font-bold mb-1">كلمة المرور الجديدة</label>
                     <div className="flex items-center gap-2">
                       <PasswordInput
                         required
@@ -607,7 +607,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                     disabled={savingOwner}
                     className="px-5 py-2 rounded-xl bg-[#7A1523] text-white text-xs font-bold cursor-pointer"
                   >
-                    {savingOwner ? 'جاري الحفظ والتشفير...' : 'حفظ وتشفير (SHA-256)'}
+                    {savingOwner ? 'جاري الحفظ...' : 'حفظ'}
                   </button>
                 </div>
               </form>
@@ -648,7 +648,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                   دليل حسابات أمناء الفصول ومساعديهم
                 </h2>
                 <p className="text-xs text-[#755953] mt-0.5">
-                  تعديل أسماء المستخدمين، إضافة قيادات جديدة، وتوليد كلمات مرور مؤقتة مشفرة SHA-256 مع إرسال واتساب
+                  تعديل أسماء المستخدمين، إضافة قيادات جديدة، وتوليد كلمات مرور مؤقتة مع إرسال واتساب
                 </p>
               </div>
               {workspaces.length > 0 && (
@@ -823,7 +823,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                               </div>
                             ) : (
                               <span className="font-bold text-emerald-700">
-                                كلمة دائمة مشفرة SHA-256
+                                كلمة دائمة محمية
                               </span>
                             )}
                           </td>
@@ -853,7 +853,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                                   onClick={() => void handleSaveLeaderPassword(item)}
                                   className="px-3 py-1 rounded-lg bg-[#7A1523] text-white text-xs font-bold cursor-pointer"
                                 >
-                                  {savingPass ? 'جاري...' : 'تشفير وحفظ'}
+                                  {savingPass ? 'جاري...' : 'حفظ'}
                                 </button>
                                 <button
                                   type="button"
@@ -884,7 +884,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[#EAE0D5] hover:bg-[#FAF6EE] text-xs font-bold text-[#2C1813] cursor-pointer"
                                 >
                                   <KeyRound className="w-3.5 h-3.5 text-[#7A1523]" />
-                                  كلمة مؤقتة SHA-256
+                                  كلمة مؤقتة
                                 </button>
                                 <button
                                   type="button"
@@ -1033,7 +1033,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                   إضافة حساب أمين فصل أو أمين مساعد
                 </h3>
                 <p className="text-xs text-[#755953]">
-                  تشفير كلمة المرور المؤقتة فوراً بخوارزمية SHA-256 وربطه بالفصل المحدد
+                  حفظ كلمة المرور المؤقتة بشكل محمي وربط الحساب بالفصل المحدد
                 </p>
               </div>
               <button
@@ -1148,7 +1148,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold mb-1">كلمة المرور المؤقتة (SHA-256)</label>
+                  <label className="block text-xs font-bold mb-1">كلمة المرور المؤقتة</label>
                   <div className="flex items-center gap-1.5">
                     <PasswordInput
                       required
@@ -1190,7 +1190,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                   disabled={addingLeader}
                   className="px-5 py-2.5 rounded-xl bg-[#7A1523] hover:bg-[#620F1B] text-white text-xs font-bold cursor-pointer"
                 >
-                  {addingLeader ? 'جاري الإنشاء...' : 'إنشاء وتشفير الحساب'}
+                  {addingLeader ? 'جاري الإنشاء...' : 'إنشاء الحساب'}
                 </button>
               </div>
             </form>

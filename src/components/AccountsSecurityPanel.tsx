@@ -155,7 +155,7 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
       setIssuedPasswords((prev) => ({ ...prev, [acc.id]: clean }));
       setResetTargetId('');
       setFeedback(
-        `تم توليد وتشفير كلمة مرور مؤقتة (SHA-256) لحساب ${acc.fullName} بنجاح. يمكنك مشاركتها عبر واتساب الآن.`
+        `تم توليد كلمة مرور مؤقتة لحساب ${acc.fullName} بنجاح. يمكنك مشاركتها عبر واتساب الآن.`
       );
       await onChanged?.();
     } catch (err) {
@@ -237,7 +237,7 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
       `بيانات دخول بوابة ${workspace.className} (${workspace.churchName})`,
       `الاسم: ${acc.fullName}`,
       `اسم المستخدم: ${acc.username}`,
-      issued ? `كلمة المرور المؤقتة: ${issued}` : 'حالة كلمة المرور: مشفرة (SHA-256)',
+      issued ? `كلمة المرور المؤقتة: ${issued}` : 'حالة كلمة المرور: محمية',
     ];
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
@@ -305,7 +305,7 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
       }
       setShowAddModal(false);
       setFeedback(
-        `تم إنشاء حساب ${addForm.fullName} وتشفير كلمة المرور المؤقتة (${addForm.tempPassword}) بنظام SHA-256.`
+        `تم إنشاء حساب ${addForm.fullName} بكلمة مرور مؤقتة (${addForm.tempPassword}) بنجاح.`
       );
       await onChanged?.();
     } catch (err) {
@@ -386,7 +386,7 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
               لوحة إدارة الحسابات والأمان ({workspace.className})
             </h3>
             <p className="text-xs text-[#755953] mt-0.5">
-              تشفير كامل لكلمات المرور بخوارزمية SHA-256 · عزل تام لحسابات الفصل
+              حماية كاملة لكلمات المرور · عزل تام لحسابات الفصل
             </p>
           </div>
 
@@ -538,7 +538,7 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
                           </div>
                         ) : (
                           <span className="font-bold text-emerald-700">
-                            كلمة دائمة مشفرة SHA-256
+                            كلمة دائمة محمية
                           </span>
                         )}
                       </td>
@@ -570,7 +570,7 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
                               onClick={() => void handleSaveResetPassword(acc)}
                               className="px-3 py-1 rounded-lg bg-[#7A1523] text-white text-xs font-bold cursor-pointer"
                             >
-                              {savingPass ? 'جاري...' : 'تشفير وحفظ'}
+                              {savingPass ? 'جاري...' : 'حفظ'}
                             </button>
                             <button
                               type="button"
@@ -596,7 +596,7 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
                               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[#EAE0D5] hover:bg-[#FAF6EE] text-xs font-bold text-[#2C1813] cursor-pointer"
                             >
                               <KeyRound className="w-3.5 h-3.5 text-[#7A1523]" />
-                              كلمة مؤقتة SHA-256
+                              كلمة مؤقتة
                             </button>
                             <button
                               type="button"
@@ -643,7 +643,7 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
                   إضافة حساب جديد في {workspace.className}
                 </h3>
                 <p className="text-xs text-[#755953]">
-                  يُحفظ الحساب مع تشفير كلمة المرور المؤقتة فوراً بخوارزمية SHA-256
+                  يُحفظ الحساب بكلمة مرور مؤقتة محمية
                 </p>
               </div>
               <button type="button" onClick={() => setShowAddModal(false)} className="cursor-pointer">
@@ -742,7 +742,7 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold mb-1">كلمة المرور المؤقتة (SHA-256)</label>
+                  <label className="block text-xs font-bold mb-1">كلمة المرور المؤقتة</label>
                   <div className="flex items-center gap-1.5">
                     <PasswordInput
                       required
@@ -782,7 +782,7 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
                   disabled={addingAccount}
                   className="px-5 py-2.5 rounded-xl bg-[#7A1523] hover:bg-[#620F1B] text-white text-xs font-bold cursor-pointer"
                 >
-                  {addingAccount ? 'جاري الإنشاء...' : 'إنشاء وتشفير الحساب'}
+                  {addingAccount ? 'جاري الإنشاء...' : 'إنشاء الحساب'}
                 </button>
               </div>
             </form>

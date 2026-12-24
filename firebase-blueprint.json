@@ -29,7 +29,7 @@
     },
     "OwnerCredentials": {
       "title": "OwnerCredentials",
-      "description": "Salted SHA-256 credentials and claimVerifier for Environment Owner dual sign-in.",
+      "description": "Salted key-derived password hash and claimVerifier for Environment Owner dual sign-in.",
       "type": "object",
       "properties": {
         "username": { "type": "string", "minLength": 1, "maxLength": 100 },
