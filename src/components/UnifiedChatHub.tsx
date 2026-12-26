@@ -93,7 +93,7 @@ export const UnifiedChatHub: React.FC<UnifiedChatHubProps> = ({
   const [headServants, setHeadServants] = useState<HeadServantSummary[]>([]);
   const [activeCategory, setActiveCategory] = useState<ChatChannelType>(() => {
     if (currentUser.role === 'applicant') return 'applicant_direct';
-    if (workspaceId || currentUser.role === 'servant' || currentUser.role === 'assistant_head') {
+    if (workspaceId || currentUser.role === 'servant') {
       return 'workspace_internal';
     }
     return 'group';
@@ -132,21 +132,23 @@ export const UnifiedChatHub: React.FC<UnifiedChatHubProps> = ({
   }, [activeChannelId]);
 
   const isOwner = currentUser.role === 'environment_owner';
+  const isLeader =
+    currentUser.role === 'head_servant' || currentUser.role === 'assistant_head';
 
   const canViewChannelClient = useCallback(
     (ch: EnvironmentChatChannel): boolean => {
       if (isOwner) return true;
-      if (isBroadcastChannel(ch)) return currentUser.role === 'head_servant';
+      if (isBroadcastChannel(ch)) return isLeader;
       if (ch.type === 'group') {
         return (
-          currentUser.role === 'head_servant' &&
+          isLeader &&
           Array.isArray(ch.memberIds) &&
           ch.memberIds.includes(currentUser.id)
         );
       }
       return true;
     },
-    [isOwner, currentUser.id, currentUser.role]
+    [isOwner, isLeader, currentUser.id]
   );
 
   const visibleChannels = useMemo(
@@ -160,17 +162,17 @@ export const UnifiedChatHub: React.FC<UnifiedChatHubProps> = ({
         ? ['workspace_internal', 'direct', 'group', 'applicant_direct']
         : ['group', 'direct', 'applicant_direct', 'workspace_internal'];
     }
-    if (currentUser.role === 'head_servant') {
+    if (isLeader) {
       return ['workspace_internal', 'direct', 'group'];
     }
-    if (currentUser.role === 'assistant_head' || currentUser.role === 'servant') {
+    if (currentUser.role === 'servant') {
       return ['workspace_internal'];
     }
     if (currentUser.role === 'applicant') {
       return ['applicant_direct'];
     }
     return [];
-  }, [isOwner, currentUser.role, workspaceId]);
+  }, [isOwner, isLeader, currentUser.role, workspaceId]);
 
   useEffect(() => {
     setLoadingChannels(true);

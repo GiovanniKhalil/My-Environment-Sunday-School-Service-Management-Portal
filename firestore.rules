@@ -100,10 +100,6 @@ service cloud.firestore {
         : activeSessionData().linkedProfileId;
     }
 
-    function isWorkspaceHeadServant(workspaceId) {
-      return isWorkspaceMember(workspaceId) && memberRole(workspaceId) == 'head_servant';
-    }
-
     function isWorkspaceAdmin(workspaceId) {
       return isEnvironmentOwner() || (
         isWorkspaceMember(workspaceId) &&
@@ -532,11 +528,11 @@ service cloud.firestore {
     function isChannelReader(channelId, chData) {
       return isEnvironmentOwner() ||
         (channelId == 'global_leaders' && hasActiveSession() && (
-          activeSessionData().role == 'head_servant' ||
+          activeSessionData().role in ['head_servant', 'assistant_head'] ||
           (exists(/databases/$(database)/documents/globalUsers/$(activeSessionData().userId)) &&
-           get(/databases/$(database)/documents/globalUsers/$(activeSessionData().userId)).data.role == 'head_servant')
+           get(/databases/$(database)/documents/globalUsers/$(activeSessionData().userId)).data.role in ['head_servant', 'assistant_head'])
         )) ||
-        (('isBroadcast' in chData) && chData.isBroadcast == true && hasActiveSession() && activeSessionData().role == 'head_servant') ||
+        (('isBroadcast' in chData) && chData.isBroadcast == true && hasActiveSession() && activeSessionData().role in ['head_servant', 'assistant_head']) ||
         (('participantUid' in chData) && chData.participantUid == request.auth.uid) ||
         (('participantUserId' in chData) && hasActiveSession() && activeSessionData().userId == chData.participantUserId) ||
         (chData.type == 'group' && ('memberIds' in chData) && hasActiveSession() && activeSessionData().userId in chData.memberIds) ||
@@ -579,8 +575,7 @@ service cloud.firestore {
           incoming().workspaceId != '' &&
           existsAfter(/databases/$(database)/documents/workspaces/$(incoming().workspaceId)) &&
           (
-            (isWorkspaceHeadServant(incoming().workspaceId) && incoming().role in ['head_servant', 'assistant_head', 'servant', 'student']) ||
-            (isWorkspaceAdmin(incoming().workspaceId) && incoming().role in ['assistant_head', 'servant', 'student']) ||
+            (isWorkspaceAdmin(incoming().workspaceId) && incoming().role in ['head_servant', 'assistant_head', 'servant', 'student']) ||
             (isWorkspaceServantOrAbove(incoming().workspaceId) && incoming().role == 'student')
           )
         ) ||
@@ -597,8 +592,6 @@ service cloud.firestore {
         (
           existing().workspaceId != '' &&
           isWorkspaceAdmin(existing().workspaceId) &&
-          (existing().role != 'head_servant' || isWorkspaceHeadServant(existing().workspaceId)) &&
-          (incoming().role != 'head_servant' || isWorkspaceHeadServant(existing().workspaceId)) &&
           incoming().workspaceId == existing().workspaceId &&
           incoming().userId == existing().userId &&
           incoming().role in ['head_servant', 'assistant_head', 'servant', 'student'] &&
@@ -658,8 +651,7 @@ service cloud.firestore {
         isEnvironmentOwner() ||
         (
           existing().workspaceId != '' &&
-          isWorkspaceAdmin(existing().workspaceId) &&
-          (existing().role != 'head_servant' || isWorkspaceHeadServant(existing().workspaceId))
+          isWorkspaceAdmin(existing().workspaceId)
         ) ||
         (
           existing().workspaceId != '' &&
@@ -710,7 +702,7 @@ service cloud.firestore {
           incoming().workspaceId != '' &&
           existsAfter(/databases/$(database)/documents/workspaces/$(incoming().workspaceId)) &&
           (
-            (isWorkspaceAdmin(incoming().workspaceId) && incoming().role in ['assistant_head', 'servant', 'student']) ||
+            (isWorkspaceAdmin(incoming().workspaceId) && incoming().role in ['head_servant', 'assistant_head', 'servant', 'student']) ||
             (isWorkspaceServantOrAbove(incoming().workspaceId) && incoming().role == 'student')
           )
         ) ||
@@ -727,8 +719,6 @@ service cloud.firestore {
           'workspaceId' in existing() &&
           existing().workspaceId != '' &&
           isWorkspaceAdmin(existing().workspaceId) &&
-          (existing().role != 'head_servant' || isWorkspaceHeadServant(existing().workspaceId)) &&
-          (incoming().role != 'head_servant' || isWorkspaceHeadServant(existing().workspaceId)) &&
           incoming().workspaceId == existing().workspaceId &&
           incoming().role in ['head_servant', 'assistant_head', 'servant', 'student'] &&
           incoming().createdAt == existing().createdAt
@@ -947,8 +937,6 @@ service cloud.firestore {
             (
               isWorkspaceActive(workspaceId) &&
               isWorkspaceAdmin(workspaceId) &&
-              (existing().role != 'head_servant' || isWorkspaceHeadServant(workspaceId)) &&
-              (incoming().role != 'head_servant' || isWorkspaceHeadServant(workspaceId)) &&
               incoming().id == existing().id &&
               incoming().workspaceId == existing().workspaceId &&
               incoming().createdAt == existing().createdAt &&

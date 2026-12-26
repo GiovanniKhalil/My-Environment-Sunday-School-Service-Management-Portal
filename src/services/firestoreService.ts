@@ -1748,7 +1748,7 @@ export async function deleteWorkspaceCascadeInFirestore(workspaceId: string): Pr
       }
       ops.push({ type: 'delete', ref: doc(db, 'globalUsers', uDoc.id, 'private', 'info') });
       ops.push({ type: 'delete', ref: uDoc.ref });
-      if (uData.role === 'head_servant') {
+      if (uData.role === 'head_servant' || uData.role === 'assistant_head') {
         const directId = `direct_${uDoc.id}`;
         const directMsgs = await getDocs(collection(db, 'environmentChat', directId, 'messages'));
         directMsgs.docs.forEach((m) => ops.push({ type: 'delete', ref: m.ref }));
@@ -3938,7 +3938,7 @@ export function subscribeChatChannels(
     );
 
     const u3 = onSnapshot(
-      query(collection(db, 'globalUsers'), where('role', '==', 'head_servant')),
+      query(collection(db, 'globalUsers'), where('role', 'in', ['head_servant', 'assistant_head'])),
       (snap) => {
         headUsers = snap.docs.map((d) => d.data() as Record<string, unknown>);
         emitHeadServants();
@@ -3986,7 +3986,7 @@ export function subscribeChatChannels(
 
   if (currentUser.role === 'applicant') {
     unsubs.push(watchChannelDoc(`direct_${currentUser.id}`));
-  } else if (currentUser.role === 'head_servant') {
+  } else if (currentUser.role === 'head_servant' || currentUser.role === 'assistant_head') {
     const targetWsId = workspaceId || currentUser.workspaceId;
     unsubs.push(watchChannelDoc('global_leaders'));
     unsubs.push(watchChannelDoc(`direct_${currentUser.id}`));
@@ -4022,7 +4022,7 @@ export function subscribeChatChannels(
         )
       );
     }
-  } else if (currentUser.role === 'assistant_head' || currentUser.role === 'servant') {
+  } else if (currentUser.role === 'servant') {
     const targetWsId = workspaceId || currentUser.workspaceId;
     if (targetWsId) {
       unsubs.push(watchChannelDoc(`ws_chat_${targetWsId}`));

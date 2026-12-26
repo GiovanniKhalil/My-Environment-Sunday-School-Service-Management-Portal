@@ -51,8 +51,10 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
 }) => {
   const stageNames = useMemo(() => getWorkspaceStageNames(workspace), [workspace]);
   const canManageAll =
-    currentUserRole === 'environment_owner' || currentUserRole === 'head_servant';
-  const canManageWorkspace = canManageAll || currentUserRole === 'assistant_head';
+    currentUserRole === 'environment_owner' ||
+    currentUserRole === 'head_servant' ||
+    currentUserRole === 'assistant_head';
+  const canManageWorkspace = canManageAll;
 
   const [filter, setFilter] = useState<AccountFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');

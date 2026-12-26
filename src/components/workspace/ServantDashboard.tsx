@@ -291,6 +291,17 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
     return { present, absent };
   }, [attFilteredStudents, attMap]);
 
+  const handleBulkAttendanceStatus = (status: 'present' | 'absent') => {
+    if (attFilteredStudents.length === 0) return;
+    setAttMap((prev) => {
+      const next = { ...prev };
+      for (const s of attFilteredStudents) {
+        next[s.id] = status;
+      }
+      return next;
+    });
+  };
+
   const togglePointStudent = (id: string) => {
     setPtsSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
@@ -610,23 +621,36 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
                 </select>
               </div>
 
-              {/* Compact Summary & Legend Header */}
+              {/* Compact Summary & Bulk Action Bar */}
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#FAF6EE] border border-[#EAE0D5] text-xs">
                 <div className="flex items-center gap-3 font-bold tabular-nums">
-                  <span className="text-emerald-700">حاضر: {attSummaryCounts.present}</span>
+                  <span className="text-emerald-700 whitespace-nowrap">
+                    حاضر: {attSummaryCounts.present}
+                  </span>
                   <span className="text-[#EAE0D5]">|</span>
-                  <span className="text-rose-700">غائب: {attSummaryCounts.absent}</span>
+                  <span className="text-rose-700 whitespace-nowrap">
+                    غائب: {attSummaryCounts.absent}
+                  </span>
                 </div>
-                <div className="flex items-center gap-2.5 text-[11px] font-bold">
-                  <span className="inline-flex items-center gap-1 text-emerald-700">
-                    <Check className="w-3.5 h-3.5" />
-                    حاضر
-                  </span>
-                  <span className="text-[#EAE0D5]">|</span>
-                  <span className="inline-flex items-center gap-1 text-rose-600">
-                    <X className="w-3.5 h-3.5" />
-                    غائب
-                  </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={attFilteredStudents.length === 0}
+                    onClick={() => handleBulkAttendanceStatus('present')}
+                    className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50"
+                  >
+                    <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                    الكل حاضر
+                  </button>
+                  <button
+                    type="button"
+                    disabled={attFilteredStudents.length === 0}
+                    onClick={() => handleBulkAttendanceStatus('absent')}
+                    className="inline-flex items-center gap-1 bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 rounded-xl px-3 py-1.5 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50"
+                  >
+                    <X className="w-3.5 h-3.5 stroke-[2.5]" />
+                    الكل غائب
+                  </button>
                 </div>
               </div>
 
