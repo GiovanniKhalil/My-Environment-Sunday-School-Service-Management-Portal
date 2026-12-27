@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  CheckCircle2,
+  Download,
+  FileSpreadsheet,
   FileUp,
   Layers,
   MessageCircle,
   Phone,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   Upload,
@@ -18,8 +22,10 @@ import type {
   WorkspaceBundle,
 } from '../../types';
 import {
+  buildStudentImportPreview,
   buildWhatsAppUrl,
   compressImageToDataUrl,
+  downloadStudentsImportTemplate,
   getWorkspaceStageNames,
   parseStudentsSpreadsheet,
   type ImportedStudentRow,
@@ -74,6 +80,9 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
   });
 
   const [importRows, setImportRows] = useState<ImportedStudentRow[]>([]);
+  const [importFileName, setImportFileName] = useState('');
+  const [importTargetGrade, setImportTargetGrade] = useState<string>('auto');
+  const [importError, setImportError] = useState('');
   const [batchAction, setBatchAction] = useState<'promote_grade' | 'delete_grade' | 'reset_points'>('promote_grade');
   const [batchFromGrade, setBatchFromGrade] = useState(stageNames[0] || '');
   const [batchToGrade, setBatchToGrade] = useState(stageNames[1] || stageNames[0] || '');
@@ -133,35 +142,84 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
     }
   };
 
+  const importPreview = useMemo(() => {
+    if (importRows.length === 0) return [];
+    return buildStudentImportPreview(
+      importRows,
+      students,
+      importTargetGrade,
+      stageNames[0] || 'المرحلة الأولى'
+    );
+  }, [importRows, students, importTargetGrade, stageNames]);
+
+  const importSummary = useMemo(() => {
+    let newCount = 0;
+    let updateCount = 0;
+    let skipCount = 0;
+    for (const item of importPreview) {
+      if (item.status === 'new') newCount++;
+      else if (item.status === 'update') updateCount++;
+      else skipCount++;
+    }
+    return { newCount, updateCount, skipCount };
+  }, [importPreview]);
+
+  const resetImportWizard = () => {
+    setImportRows([]);
+    setImportFileName('');
+    setImportError('');
+  };
+
+  const closeImportModal = () => {
+    setShowImportModal(false);
+    resetImportWizard();
+  };
+
   const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    // Reset input so re-uploading an edited version of the same file always triggers onChange
+    e.target.value = '';
     if (!file) return;
+    setImportError('');
     setError('');
     try {
       const parsed = await parseStudentsSpreadsheet(file);
+      if (parsed.length === 0) {
+        setImportRows([]);
+        setImportFileName('');
+        setImportError('لم يتم العثور على صفوف صالحة تحتوي على عمود "الاسم" أو "Name".');
+        return;
+      }
+      setImportFileName(file.name);
       setImportRows(parsed);
     } catch {
-      setError('تعذر قراءة ملف Excel / CSV. تأكد من وجود عمود "الاسم".');
+      setImportRows([]);
+      setImportFileName('');
+      setImportError('تعذر قراءة ملف Excel / CSV. تأكد من أن الملف سليم ويحتوي على عمود "الاسم".');
     }
   };
 
   const handleConfirmImport = async () => {
-    if (importRows.length === 0) return;
+    if (importPreview.length === 0 || importSummary.newCount + importSummary.updateCount === 0) return;
     setSaving(true);
+    setImportError('');
     setError('');
     try {
       const res = await importStudentsInFirestore(
         workspace.id,
-        importRows,
+        importPreview,
         workspace,
         students
       );
-      setShowImportModal(false);
-      setImportRows([]);
-      setFeedback(`تم استيراد ${res.importedCount} مخدوم بنجاح (وتخطي ${res.skippedCount} مكرر/غير صالح).`);
+      closeImportModal();
+      const parts: string[] = [];
+      if (res.importedCount > 0) parts.push(`إضافة ${res.importedCount} جديد`);
+      if (res.updatedCount > 0) parts.push(`تحديث بيانات ${res.updatedCount}`);
+      if (res.skippedCount > 0) parts.push(`تخطي ${res.skippedCount} مكرر`);
+      setFeedback(`اكتمل الاستيراد الذكي: ${parts.join(' · ')}.`);
       await onRefresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'فشل الاستيراد.');
+      setImportError(err instanceof Error ? err.message : 'فشل الاستيراد وحفظ البيانات.');
     } finally {
       setSaving(false);
     }
@@ -727,48 +785,228 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
         </div>
       )}
 
-      {/* Excel/CSV Importer Modal */}
+      {/* Smart Excel/CSV Import & Merge Wizard Modal */}
       {showImportModal && (
-        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-2xl mx-auto max-h-[90vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-extrabold text-[#2C1813]">استيراد المخدومين من Excel / CSV</h3>
-              <button type="button" onClick={() => setShowImportModal(false)} className="cursor-pointer">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/50 backdrop-blur-sm">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] w-full max-w-[calc(100vw-24px)] sm:max-w-2xl mx-auto rounded-2xl overflow-hidden flex flex-col max-h-[90vh] shadow-xl">
+            {/* Modal Header */}
+            <div className="shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-[#EAE0D5]">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-extrabold text-[#2C1813] truncate">
+                  استيراد المخدومين من Excel / CSV
+                </h3>
+                <p className="text-[11px] text-[#755953] mt-0.5">
+                  معاينة ذكية، تعبئة تلقائية للبيانات الناقصة، ودمج بدون تكرار
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeImportModal}
+                className="p-1.5 rounded-xl hover:bg-[#FAF6EE] text-[#755953] cursor-pointer shrink-0"
+                aria-label="إغلاق"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-xs text-[#755953]">
-              الأعمدة المدعومة: الاسم، المرحلة، النوع، تاريخ الميلاد، هاتف ولي الأمر، العنوان، اسم المستخدم، كلمة المرور.
-            </p>
-            <label className="block border-2 border-dashed border-[#EAE0D5] hover:border-[#7A1523] rounded-2xl p-6 text-center cursor-pointer bg-[#FAF6EE]">
-              <FileUp className="w-8 h-8 text-[#7A1523] mx-auto mb-2" />
-              <span className="text-xs font-bold text-[#2C1813]">اضغط لاختيار ملف .xlsx أو .csv</span>
-              <input type="file" accept=".xlsx,.xls,.csv" onChange={handleFileImport} className="hidden" />
-            </label>
 
-            {importRows.length > 0 && (
-              <div className="space-y-3">
-                <p className="text-xs font-bold text-[#A46714]">
-                  تم رصد {importRows.length} سجل جاهز للاستيراد:
-                </p>
-                <div className="max-h-56 overflow-y-auto border border-[#EAE0D5] rounded-2xl divide-y divide-[#EAE0D5] px-3 text-xs">
-                  {importRows.slice(0, 30).map((r, i) => (
-                    <div key={i} className="py-2 flex items-center justify-between">
-                      <span className="font-bold">{r.fullName}</span>
-                      <span className="text-[#755953]">{r.grade || stageNames[0]}</span>
-                    </div>
+            {/* Modal Body */}
+            <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-6 py-4 space-y-4">
+              {/* Target Grade Selector */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="import-target-grade"
+                  className="block text-xs font-extrabold text-[#2C1813]"
+                >
+                  المرحلة المستهدفة للملف
+                </label>
+                <select
+                  id="import-target-grade"
+                  value={importTargetGrade}
+                  onChange={(e) => setImportTargetGrade(e.target.value)}
+                  className="w-full min-h-[42px] bg-[#FAF6EE] border border-[#EAE0D5] focus:border-[#7A1523] focus:outline-none rounded-xl px-3 py-2 text-sm font-bold text-[#2C1813]"
+                >
+                  <option value="auto">حسب العمود الموجود في الملف (تلقائي)</option>
+                  {stageNames.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
                   ))}
+                </select>
+                <p className="text-[11px] text-[#755953]">
+                  تُطبَّق المرحلة المختارة تلقائياً على أي صف لا يحتوي على مرحلة محددة في الملف.
+                </p>
+              </div>
+
+              {importError && (
+                <div className="px-3.5 py-2.5 rounded-xl bg-[#FDF2F4] border border-[#7A1523]/25 text-xs font-bold text-[#7A1523] flex items-center justify-between gap-2">
+                  <span>{importError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setImportError('')}
+                    className="cursor-pointer shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
+              )}
+
+              {/* Step 1: Dropzone */}
+              {importPreview.length === 0 ? (
+                <div className="space-y-3">
+                  <div className="border-2 border-dashed border-[#EAE0D5] hover:border-[#7A1523] rounded-2xl p-5 sm:p-7 text-center bg-[#FAF6EE] transition-colors space-y-3">
+                    <label className="block cursor-pointer space-y-2">
+                      <FileUp className="w-9 h-9 text-[#7A1523] mx-auto" />
+                      <span className="block text-sm font-extrabold text-[#2C1813]">
+                        اضغط لاختيار ملف .xlsx أو .csv
+                      </span>
+                      <span className="block text-[11px] text-[#755953] leading-relaxed">
+                        الأعمدة المدعومة (عربي أو إنجليزي): الاسم، المرحلة، النوع، تاريخ الميلاد، هاتف ولي الأمر، العنوان، اسم المستخدم، كلمة المرور
+                      </span>
+                      <input
+                        type="file"
+                        accept=".xlsx,.xls,.csv"
+                        onChange={handleFileImport}
+                        className="hidden"
+                      />
+                    </label>
+                    <div className="pt-2 border-t border-[#EAE0D5]/80">
+                      <button
+                        type="button"
+                        onClick={() => downloadStudentsImportTemplate(stageNames)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFFDF9] hover:bg-[#FBF2D8] border border-[#EAE0D5] text-[11px] font-bold text-[#7A1523] cursor-pointer transition-colors"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        تحميل نموذج Excel جاهز
+                      </button>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-[#755953] leading-relaxed">
+                    ملاحظة: لن يُحفظ أي سجل قبل المعاينة. أي حقول اختيارية فارغة (الهاتف/العنوان/اسم المستخدم/كلمة المرور) تُستكمل تلقائياً بقيم افتراضية آمنة، وعند إعادة رفع نفس الملف تُستكمل البيانات الناقصة فقط دون تكرار الأسماء.
+                  </p>
+                </div>
+              ) : (
+                /* Step 2: Interactive Preview & Confirmation Panel */
+                <div className="space-y-3">
+                  {/* File info & Summary Pills */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[#FAF6EE] border border-[#EAE0D5]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileSpreadsheet className="w-4 h-4 text-[#7A1523] shrink-0" />
+                      <span className="text-xs font-bold text-[#2C1813] truncate max-w-[200px] sm:max-w-[280px]">
+                        {importFileName || 'ملف مخدومين'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold tabular-nums">
+                      <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                        جديد: {importSummary.newCount}
+                      </span>
+                      <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+                        تحديث/استكمال: {importSummary.updateCount}
+                      </span>
+                      <span className="px-2.5 py-1 rounded-full bg-stone-100 text-stone-600 border border-stone-200 whitespace-nowrap">
+                        مكرر/تخطي: {importSummary.skipCount}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Scrollable Preview Cards */}
+                  <div className="max-h-[45vh] overflow-y-auto border border-[#EAE0D5] rounded-2xl divide-y divide-[#EAE0D5] bg-[#FFFDF9]">
+                    {importPreview.map((item) => (
+                      <div
+                        key={item.rowIndex}
+                        className="p-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-sm text-[#2C1813] break-words">
+                              {item.fullName}
+                            </span>
+                            {item.status === 'new' && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                                <CheckCircle2 className="w-3 h-3" />
+                                جديد (سيتم الإضافة)
+                              </span>
+                            )}
+                            {item.status === 'update' && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+                                <RefreshCw className="w-3 h-3" />
+                                تحديث بيانات ناقصة
+                              </span>
+                            )}
+                            {item.status === 'skip' && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-stone-100 text-stone-600 border border-stone-200 whitespace-nowrap">
+                                موجود مسبقاً (سيتم التخطي)
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[#755953]">
+                            <span>{item.grade}</span>
+                            {(item.parentPhone || item.phone) && (
+                              <span className="font-mono tabular-nums" dir="ltr">
+                                {item.parentPhone || item.phone}
+                              </span>
+                            )}
+                            {item.username && (
+                              <span className="font-mono text-[#7A1523]" dir="ltr">
+                                @{item.username}
+                              </span>
+                            )}
+                          </div>
+
+                          {item.status === 'new' && item.defaultedFields.length > 0 && (
+                            <p className="text-[10px] text-[#755953]">
+                              قيم افتراضية تلقائية: {item.defaultedFields.join('، ')}
+                            </p>
+                          )}
+                          {item.status === 'update' && item.updatedFields.length > 0 && (
+                            <p className="text-[10px] font-bold text-amber-800">
+                              سيتم استكمال: {item.updatedFields.join('، ')}
+                            </p>
+                          )}
+                          {item.status === 'skip' && item.skipReason && (
+                            <p className="text-[10px] text-stone-500">{item.skipReason}</p>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="shrink-0 px-4 sm:px-6 py-3.5 border-t border-[#EAE0D5] bg-[#FAF6EE]/60 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={closeImportModal}
+                  className="px-4 py-2 rounded-xl border border-[#EAE0D5] bg-[#FFFDF9] hover:bg-[#FAF6EE] text-xs font-bold text-[#755953] cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                {importPreview.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={resetImportWizard}
+                    className="px-3.5 py-2 rounded-xl border border-[#EAE0D5] bg-[#FFFDF9] hover:bg-[#FAF6EE] text-xs font-bold text-[#2C1813] cursor-pointer disabled:opacity-50"
+                  >
+                    اختيار ملف آخر
+                  </button>
+                )}
+              </div>
+
+              {importPreview.length > 0 && (
                 <button
                   type="button"
                   onClick={handleConfirmImport}
-                  disabled={saving}
-                  className="w-full py-2.5 rounded-xl bg-[#7A1523] text-white text-xs font-bold cursor-pointer"
+                  disabled={saving || importSummary.newCount + importSummary.updateCount === 0}
+                  className="px-5 py-2 rounded-xl bg-[#7A1523] hover:bg-[#620F1B] text-white text-xs font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
-                  {saving ? 'جاري الاستيراد...' : 'تأكيد الاستيراد وإنشاء الحسابات'}
+                  {saving ? 'جاري الحفظ...' : 'تأكيد وحفظ البيانات'}
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       )}

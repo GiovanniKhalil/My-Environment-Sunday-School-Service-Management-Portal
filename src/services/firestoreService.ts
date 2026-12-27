@@ -2343,66 +2343,171 @@ export async function addStudentInFirestore(
 
 export async function importStudentsInFirestore(
   workspaceId: string,
-  rows: ImportedStudentRow[],
+  previewItems: import('../utils/api').ImportPreviewItem[],
   workspace: Workspace,
   existingStudents: Student[]
-): Promise<{ importedCount: number; skippedCount: number }> {
-  const existingNames = new Set(existingStudents.map((s) => s.fullName.trim().toLowerCase()));
-  const existingUsers = new Set(existingStudents.map((s) => s.username.trim()));
+): Promise<{ importedCount: number; updatedCount: number; skippedCount: number }> {
+  const existingById = new Map(existingStudents.map((s) => [s.id, s]));
+  const existingUsers = new Set(existingStudents.map((s) => (s.username || '').trim()).filter(Boolean));
   const defaultGrade = workspace.grades?.[0] || 'المرحلة الأولى';
   const nowIso = new Date().toISOString();
 
   let importedCount = 0;
+  let updatedCount = 0;
   let skippedCount = 0;
   const ops: BatchOp[] = [];
 
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i];
-    const cleanName = row.fullName.trim();
-    if (cleanName.length < 2 || existingNames.has(cleanName.toLowerCase())) {
-      skippedCount++;
-      continue;
-    }
-    let cleanUser = (row.username || '').trim();
-    if (!cleanUser) {
-      cleanUser = `stu_${Date.now().toString(36)}_${i + 1}`;
-    }
-    if (existingUsers.has(cleanUser)) {
+  for (let i = 0; i < previewItems.length; i++) {
+    const item = previewItems[i];
+    if (item.status === 'skip') {
       skippedCount++;
       continue;
     }
 
-    const loginKey = toLoginKey(cleanUser);
+    if (item.status === 'update' && item.existingStudentId && item.updatePatch) {
+      const target = existingById.get(item.existingStudentId);
+      if (!target) {
+        skippedCount++;
+        continue;
+      }
+      const studentPatch: Record<string, unknown> = { updatedAt: nowIso };
+      if (item.updatePatch.parentPhone !== undefined) {
+        studentPatch.parentPhone = item.updatePatch.parentPhone;
+      }
+      if (item.updatePatch.phone !== undefined) {
+        studentPatch.phone = item.updatePatch.phone;
+      }
+      if (item.updatePatch.address !== undefined) {
+        studentPatch.address = item.updatePatch.address;
+      }
+      if (item.updatePatch.birthDate !== undefined) {
+        studentPatch.birthDate = item.updatePatch.birthDate;
+      }
+      if (item.updatePatch.grade !== undefined) {
+        studentPatch.grade = item.updatePatch.grade;
+      }
+
+      ops.push({
+        type: 'update',
+        ref: doc(db, 'workspaces', workspaceId, 'students', target.id),
+        data: studentPatch,
+      });
+
+      // Keep linked accounts, private contact info, and phoneProofVerifier synchronized when phone changed
+      const newContactPhone = (
+        item.updatePatch.parentPhone ||
+        item.updatePatch.phone ||
+        ''
+      ).trim();
+      if (newContactPhone) {
+        const accRef = doc(db, 'workspaces', workspaceId, 'accounts', `acc_${target.id}`);
+        const accSnap = await getDoc(accRef).catch(() => null);
+        if (accSnap?.exists()) {
+          ops.push({
+            type: 'update',
+            ref: accRef,
+            data: { phone: newContactPhone, updatedAt: nowIso },
+          });
+        }
+
+        const userId = `usr_${target.id}`;
+        const privRef = doc(db, 'globalUsers', userId, 'private', 'info');
+        const privSnap = await getDoc(privRef).catch(() => null);
+        if (privSnap?.exists()) {
+          ops.push({
+            type: 'update',
+            ref: privRef,
+            data: { phone: newContactPhone },
+          });
+        }
+
+        if (target.username) {
+          const dirKey = toLoginKey(target.username);
+          const dirRef = doc(db, 'loginDirectory', dirKey);
+          const dirSnap = await getDoc(dirRef).catch(() => null);
+          if (dirSnap?.exists()) {
+            const dirData = dirSnap.data() as LoginDirectoryEntry;
+            const normPhone = normalizePhone(newContactPhone);
+            const nextPhoneVerifier = normPhone
+              ? await sha256Hex(await sha256Hex(`${dirData.salt}:${normPhone}:phone-proof`))
+              : '';
+            ops.push({
+              type: 'update',
+              ref: dirRef,
+              data: {
+                phoneProofVerifier: nextPhoneVerifier,
+                updatedAt: nowIso,
+              },
+            });
+          }
+        }
+      }
+
+      updatedCount++;
+      continue;
+    }
+
+    // status === 'new'
+    const cleanName = item.fullName.trim().slice(0, 160);
+    if (cleanName.length < 2) {
+      skippedCount++;
+      continue;
+    }
+
+    let cleanUser = (item.username || '').trim();
+    if (!cleanUser) {
+      cleanUser = `stu_${Date.now().toString(36)}_${i + 1}_${randomSalt(2)}`;
+    }
+    if (existingUsers.has(cleanUser)) {
+      if (!item.username) {
+        cleanUser = `stu_${Date.now().toString(36)}_${randomSalt(3)}`;
+      } else {
+        skippedCount++;
+        continue;
+      }
+    }
+
+    let loginKey = toLoginKey(cleanUser);
     try {
       const dirSnap = await getDoc(doc(db, 'loginDirectory', loginKey));
       if (dirSnap.exists()) {
-        skippedCount++;
-        continue;
+        if (!item.username) {
+          cleanUser = `stu_${Date.now().toString(36)}_${randomSalt(4)}`;
+          loginKey = toLoginKey(cleanUser);
+          const retrySnap = await getDoc(doc(db, 'loginDirectory', loginKey));
+          if (retrySnap.exists()) {
+            skippedCount++;
+            continue;
+          }
+        } else {
+          skippedCount++;
+          continue;
+        }
       }
     } catch {
       skippedCount++;
       continue;
     }
 
-    existingNames.add(cleanName.toLowerCase());
     existingUsers.add(cleanUser);
 
     const stuId = sanitizeId('stu');
     const userId = `usr_${stuId}`;
-    const phoneForReset = (row.parentPhone || row.phone || '').trim();
-    const pass = (row.tempPassword || '123456').trim();
-    const creds = await computeCredentialHashes(pass.length >= 4 ? pass : '123456', userId, phoneForReset);
+    const phoneForReset = (item.parentPhone || item.phone || '').trim();
+    const rawPass = (item.tempPassword || '').trim();
+    const pass = rawPass.length >= 4 ? rawPass : generateSecureTempPassword(8);
+    const creds = await computeCredentialHashes(pass, userId, phoneForReset);
 
     const student: Student = {
       id: stuId,
       workspaceId,
       fullName: cleanName,
-      grade: row.grade.trim() || defaultGrade,
-      gender: row.gender || 'ذكر',
-      birthDate: row.birthDate.trim(),
-      phone: row.phone.trim(),
-      parentPhone: row.parentPhone.trim(),
-      address: row.address.trim(),
+      grade: (item.grade || '').trim() || defaultGrade,
+      gender: item.gender === 'أنثى' ? 'أنثى' : 'ذكر',
+      birthDate: (item.birthDate || '').trim().slice(0, 20),
+      phone: (item.phone || '').trim().slice(0, 40),
+      parentPhone: (item.parentPhone || '01000000000').trim().slice(0, 40),
+      address: (item.address || 'غير مسجل').trim().slice(0, 240),
       avatarUrl: '',
       points: 0,
       badges: [],
@@ -2420,7 +2525,7 @@ export async function importStudentsInFirestore(
       username: cleanUser,
       role: 'student',
       fullName: cleanName,
-      phone: phoneForReset,
+      phone: phoneForReset.slice(0, 40),
       linkedProfileId: stuId,
       mustChangePassword: true,
       isActive: true,
@@ -2452,7 +2557,7 @@ export async function importStudentsInFirestore(
       ref: doc(db, 'globalUsers', userId, 'private', 'info'),
       data: {
         userId,
-        phone: phoneForReset,
+        phone: phoneForReset.slice(0, 40),
         passwordHash: creds.passwordHash,
         salt: creds.salt,
         mustChangePassword: true,
@@ -2483,12 +2588,14 @@ export async function importStudentsInFirestore(
     importedCount++;
   }
 
-  if (importedCount > 0) {
-    ops.push({
-      type: 'update',
-      ref: doc(db, 'workspaces', workspaceId),
-      data: { studentCount: increment(importedCount), updatedAt: nowIso },
-    });
+  if (ops.length > 0) {
+    if (importedCount > 0) {
+      ops.push({
+        type: 'update',
+        ref: doc(db, 'workspaces', workspaceId),
+        data: { studentCount: increment(importedCount), updatedAt: nowIso },
+      });
+    }
     try {
       await commitBatchOps(ops);
     } catch (err) {
@@ -2496,7 +2603,7 @@ export async function importStudentsInFirestore(
     }
   }
 
-  return { importedCount, skippedCount };
+  return { importedCount, updatedCount, skippedCount };
 }
 
 export async function updateStudentInFirestore(

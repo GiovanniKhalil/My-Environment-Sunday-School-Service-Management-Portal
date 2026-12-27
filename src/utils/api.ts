@@ -290,12 +290,150 @@ export interface ImportedStudentRow {
   fullName: string;
   grade: string;
   gender: 'ذكر' | 'أنثى';
+  hasExplicitGender?: boolean;
   birthDate: string;
   phone: string;
   parentPhone: string;
   address: string;
   username: string;
   tempPassword: string;
+}
+
+export type ImportMergeStatus = 'new' | 'update' | 'skip';
+
+export interface ImportPreviewItem {
+  rowIndex: number;
+  status: ImportMergeStatus;
+  fullName: string;
+  grade: string;
+  gender: 'ذكر' | 'أنثى';
+  birthDate: string;
+  phone: string;
+  parentPhone: string;
+  address: string;
+  username: string;
+  tempPassword: string;
+  existingStudentId?: string;
+  defaultedFields: string[];
+  updatedFields: string[];
+  skipReason?: string;
+  updatePatch?: {
+    phone?: string;
+    parentPhone?: string;
+    address?: string;
+    birthDate?: string;
+    grade?: string;
+  };
+}
+
+export const DEFAULT_PLACEHOLDER_PHONE = '01000000000';
+export const DEFAULT_PLACEHOLDER_ADDRESS = 'غير مسجل';
+
+function normalizeHeaderKey(raw: string): string {
+  return String(raw || '')
+    .replace(/^\uFEFF/, '')
+    .trim()
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/[_\-\s]+/g, ' ');
+}
+
+export function normalizeArabicName(raw: string): string {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ');
+}
+
+function isPlaceholderPhone(value: string): boolean {
+  const clean = String(value || '').trim();
+  if (!clean) return true;
+  const digits = clean.replace(/\D+/g, '');
+  return !digits || digits === DEFAULT_PLACEHOLDER_PHONE;
+}
+
+function isPlaceholderAddress(value: string): boolean {
+  const clean = String(value || '').trim();
+  return !clean || clean === DEFAULT_PLACEHOLDER_ADDRESS || clean === '-' || clean === '—';
+}
+
+function readCell(normalizedRow: Record<string, unknown>, aliases: string[]): unknown {
+  for (const alias of aliases) {
+    const key = normalizeHeaderKey(alias);
+    if (key in normalizedRow) {
+      const val = normalizedRow[key];
+      if (val !== undefined && val !== null && String(val).trim() !== '') {
+        return val;
+      }
+    }
+  }
+  return '';
+}
+
+function formatCellBirthDate(val: unknown): string {
+  if (val === undefined || val === null || val === '') return '';
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    const parsed = XLSX.SSF.parse_date_code(val);
+    if (parsed && parsed.y && parsed.m && parsed.d) {
+      const mm = String(parsed.m).padStart(2, '0');
+      const dd = String(parsed.d).padStart(2, '0');
+      return `${parsed.y}-${mm}-${dd}`.slice(0, 20);
+    }
+  }
+  if (val instanceof Date && !Number.isNaN(val.getTime())) {
+    return val.toISOString().slice(0, 10);
+  }
+  const str = String(val).trim();
+  if (!str) return '';
+  // Convert dd/mm/yyyy or yyyy/mm/dd cleanly
+  const dmy = str.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$/);
+  if (dmy) {
+    const dd = dmy[1].padStart(2, '0');
+    const mm = dmy[2].padStart(2, '0');
+    return `${dmy[3]}-${mm}-${dd}`;
+  }
+  const ymd = str.match(/^(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})$/);
+  if (ymd) {
+    const mm = ymd[2].padStart(2, '0');
+    const dd = ymd[3].padStart(2, '0');
+    return `${ymd[1]}-${mm}-${dd}`;
+  }
+  return str.slice(0, 20);
+}
+
+export function downloadStudentsImportTemplate(grades: string[]): void {
+  const sampleGrade = grades[0] || 'ثالثه ابتدائي';
+  const rows = [
+    {
+      الاسم: 'مينا جورج سامي (مثال - يمكنك حذفه)',
+      المرحلة: sampleGrade,
+      النوع: 'ذكر',
+      'تاريخ الميلاد': '2015-05-14',
+      'هاتف ولي الأمر': '01200000000',
+      العنوان: 'شارع النيل - مثال',
+      'اسم المستخدم': 'mina_sample',
+      'كلمة المرور': '',
+    },
+  ];
+  const ws = XLSX.utils.json_to_sheet(rows);
+  ws['!cols'] = [
+    { wch: 30 },
+    { wch: 18 },
+    { wch: 10 },
+    { wch: 16 },
+    { wch: 18 },
+    { wch: 24 },
+    { wch: 18 },
+    { wch: 16 },
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'نموذج المخدومين');
+  XLSX.writeFile(wb, 'نموذج_استيراد_المخدومين.xlsx');
 }
 
 export async function parseStudentsSpreadsheet(file: File): Promise<ImportedStudentRow[]> {
@@ -308,19 +446,298 @@ export async function parseStudentsSpreadsheet(file: File): Promise<ImportedStud
 
   return rawRows
     .map((row) => {
+      const normalizedRow: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(row)) {
+        normalizedRow[normalizeHeaderKey(k)] = v;
+      }
+
       const fullName = String(
-        row['الاسم'] || row['الاسم الكامل'] || row['fullName'] || row['Name'] || ''
-      ).trim();
-      const grade = String(row['المرحلة'] || row['الصف'] || row['grade'] || row['Grade'] || '').trim();
-      const genderRaw = String(row['النوع'] || row['gender'] || 'ذكر').trim();
-      const gender: 'ذكر' | 'أنثى' = genderRaw.includes('أنث') || genderRaw.toLowerCase() === 'f' ? 'أنثى' : 'ذكر';
-      const birthDate = String(row['تاريخ الميلاد'] || row['birthDate'] || '').trim();
-      const phone = String(row['الهاتف'] || row['phone'] || '').trim();
-      const parentPhone = String(row['هاتف ولي الأمر'] || row['parentPhone'] || phone).trim();
-      const address = String(row['العنوان'] || row['address'] || '').trim();
-      const username = String(row['اسم المستخدم'] || row['username'] || '').trim();
-      const tempPassword = String(row['كلمة المرور'] || row['password'] || '123456').trim();
-      return { fullName, grade, gender, birthDate, phone, parentPhone, address, username, tempPassword };
+        readCell(normalizedRow, [
+          'الاسم',
+          'الاسم الكامل',
+          'اسم المخدوم',
+          'اسم الطالب',
+          'اسم الطفل',
+          'fullName',
+          'full name',
+          'name',
+          'student name',
+          'studentname',
+        ])
+      )
+        .trim()
+        .slice(0, 160);
+
+      const grade = String(
+        readCell(normalizedRow, ['المرحلة', 'الصف', 'الفصل', 'الفرقة', 'grade', 'class', 'stage', 'level'])
+      )
+        .trim()
+        .slice(0, 160);
+
+      const genderRaw = String(readCell(normalizedRow, ['النوع', 'الجنس', 'gender', 'sex'])).trim();
+      const lowerGender = genderRaw.toLowerCase();
+      const hasExplicitGender = Boolean(genderRaw);
+      const gender: 'ذكر' | 'أنثى' =
+        genderRaw.includes('أنث') ||
+        genderRaw.includes('انث') ||
+        genderRaw.includes('بنت') ||
+        genderRaw.includes('بنات') ||
+        lowerGender === 'f' ||
+        lowerGender === 'female' ||
+        lowerGender === 'girl'
+          ? 'أنثى'
+          : 'ذكر';
+
+      const birthDate = formatCellBirthDate(
+        readCell(normalizedRow, [
+          'تاريخ الميلاد',
+          'الميلاد',
+          'birthDate',
+          'birth date',
+          'birthdate',
+          'dob',
+          'date of birth',
+          'birthday',
+        ])
+      );
+
+      const phone = String(
+        readCell(normalizedRow, ['الهاتف', 'موبايل', 'رقم الهاتف', 'التليفون', 'هاتف', 'phone', 'mobile', 'tel', 'telephone'])
+      )
+        .trim()
+        .slice(0, 40);
+
+      const parentPhone = String(
+        readCell(normalizedRow, [
+          'هاتف ولي الأمر',
+          'رقم ولي الأمر',
+          'موبايل ولي الأمر',
+          'تليفون ولي الأمر',
+          'ولي الأمر',
+          'parentPhone',
+          'parent phone',
+          'parent mobile',
+          'guardian phone',
+        ]) || phone
+      )
+        .trim()
+        .slice(0, 40);
+
+      const address = String(
+        readCell(normalizedRow, ['العنوان', 'السكن', 'عنوان السكن', 'address', 'location', 'home address'])
+      )
+        .trim()
+        .slice(0, 240);
+
+      const username = String(
+        readCell(normalizedRow, ['اسم المستخدم', 'المستخدم', 'اليوزر', 'username', 'user name', 'user', 'login'])
+      )
+        .trim()
+        .slice(0, 100);
+
+      const tempPassword = String(
+        readCell(normalizedRow, [
+          'كلمة المرور',
+          'كلمة السر',
+          'الباسورد',
+          'الرقم السري',
+          'password',
+          'pass',
+          'tempPassword',
+          'temp password',
+        ])
+      )
+        .trim()
+        .slice(0, 100);
+
+      return {
+        fullName,
+        grade,
+        gender,
+        hasExplicitGender,
+        birthDate,
+        phone,
+        parentPhone,
+        address,
+        username,
+        tempPassword,
+      };
     })
     .filter((r) => r.fullName.length >= 2);
+}
+
+export function buildStudentImportPreview(
+  rows: ImportedStudentRow[],
+  existingStudents: Array<{
+    id: string;
+    fullName: string;
+    grade: string;
+    gender: 'ذكر' | 'أنثى';
+    birthDate: string;
+    phone: string;
+    parentPhone: string;
+    address: string;
+    username: string;
+  }>,
+  targetGrade: string,
+  defaultGrade: string
+): ImportPreviewItem[] {
+  const byUsername = new Map<string, (typeof existingStudents)[number]>();
+  const byNameGrade = new Map<string, (typeof existingStudents)[number]>();
+
+  for (const stu of existingStudents) {
+    const cleanUser = (stu.username || '').trim();
+    if (cleanUser) byUsername.set(cleanUser, stu);
+    const key = `${normalizeArabicName(stu.fullName)}::${normalizeArabicName(stu.grade)}`;
+    byNameGrade.set(key, stu);
+  }
+
+  const seenInFileUsers = new Set<string>();
+  const seenInFileNameGrade = new Set<string>();
+  const fallbackGrade = defaultGrade.trim() || 'المرحلة الأولى';
+
+  return rows.map((row, idx) => {
+    const cleanName = row.fullName.trim().slice(0, 160);
+    const explicitGrade = row.grade.trim().slice(0, 160);
+    const resolvedGrade =
+      targetGrade !== 'auto' && targetGrade.trim()
+        ? explicitGrade || targetGrade.trim()
+        : explicitGrade || fallbackGrade;
+
+    const cleanUser = row.username.trim();
+    const nameGradeKey = `${normalizeArabicName(cleanName)}::${normalizeArabicName(resolvedGrade)}`;
+
+    // Match against existing workspace students: exact case-sensitive username first, else normalized name + grade
+    const existing =
+      (cleanUser ? byUsername.get(cleanUser) : undefined) ||
+      byNameGrade.get(nameGradeKey) ||
+      // Also match if row didn't specify a grade and student exists with the selected target grade
+      undefined;
+
+    // Raw phone/parentPhone/address/birthDate from file (before applying defaults)
+    const rawPhone = row.phone.trim();
+    const rawParentPhone = row.parentPhone.trim() || rawPhone;
+    const rawAddress = row.address.trim();
+    const rawBirthDate = row.birthDate.trim();
+
+    if (existing) {
+      const patch: NonNullable<ImportPreviewItem['updatePatch']> = {};
+      const updatedFields: string[] = [];
+
+      if (isPlaceholderPhone(existing.parentPhone) && !isPlaceholderPhone(rawParentPhone)) {
+        patch.parentPhone = rawParentPhone.slice(0, 40);
+        updatedFields.push('هاتف ولي الأمر');
+      }
+      if (isPlaceholderPhone(existing.phone) && !isPlaceholderPhone(rawPhone)) {
+        patch.phone = rawPhone.slice(0, 40);
+        if (!updatedFields.includes('الهاتف')) updatedFields.push('الهاتف');
+      }
+      if (isPlaceholderAddress(existing.address) && !isPlaceholderAddress(rawAddress)) {
+        patch.address = rawAddress.slice(0, 240);
+        updatedFields.push('العنوان');
+      }
+      if (!(existing.birthDate || '').trim() && rawBirthDate) {
+        patch.birthDate = rawBirthDate.slice(0, 20);
+        updatedFields.push('تاريخ الميلاد');
+      }
+      if (!(existing.grade || '').trim() && resolvedGrade) {
+        patch.grade = resolvedGrade.slice(0, 160);
+        updatedFields.push('المرحلة');
+      }
+
+      if (updatedFields.length > 0) {
+        return {
+          rowIndex: idx,
+          status: 'update',
+          fullName: existing.fullName,
+          grade: existing.grade || resolvedGrade,
+          gender: existing.gender,
+          birthDate: patch.birthDate ?? existing.birthDate,
+          phone: patch.phone ?? existing.phone,
+          parentPhone: patch.parentPhone ?? existing.parentPhone,
+          address: patch.address ?? existing.address,
+          username: existing.username,
+          tempPassword: '',
+          existingStudentId: existing.id,
+          defaultedFields: [],
+          updatedFields,
+          updatePatch: patch,
+        };
+      }
+
+      return {
+        rowIndex: idx,
+        status: 'skip',
+        fullName: existing.fullName,
+        grade: existing.grade || resolvedGrade,
+        gender: existing.gender,
+        birthDate: existing.birthDate || '',
+        phone: existing.phone || '',
+        parentPhone: existing.parentPhone || '',
+        address: existing.address || '',
+        username: existing.username,
+        tempPassword: '',
+        existingStudentId: existing.id,
+        defaultedFields: [],
+        updatedFields: [],
+        skipReason: 'موجود مسبقاً ببيانات مكتملة',
+      };
+    }
+
+    // Check duplicate inside the uploaded file itself
+    if (
+      (cleanUser && seenInFileUsers.has(cleanUser)) ||
+      seenInFileNameGrade.has(nameGradeKey)
+    ) {
+      return {
+        rowIndex: idx,
+        status: 'skip',
+        fullName: cleanName,
+        grade: resolvedGrade,
+        gender: row.gender,
+        birthDate: rawBirthDate,
+        phone: rawPhone,
+        parentPhone: rawParentPhone,
+        address: rawAddress,
+        username: cleanUser,
+        tempPassword: '',
+        defaultedFields: [],
+        updatedFields: [],
+        skipReason: 'مكرر داخل نفس الملف',
+      };
+    }
+
+    if (cleanUser) seenInFileUsers.add(cleanUser);
+    seenInFileNameGrade.add(nameGradeKey);
+
+    const defaultedFields: string[] = [];
+    if (!explicitGrade) defaultedFields.push('المرحلة');
+    if (!row.hasExplicitGender) defaultedFields.push('النوع');
+    const finalParentPhone = isPlaceholderPhone(rawParentPhone)
+      ? DEFAULT_PLACEHOLDER_PHONE
+      : rawParentPhone;
+    if (isPlaceholderPhone(rawParentPhone)) defaultedFields.push('هاتف ولي الأمر');
+    const finalAddress = isPlaceholderAddress(rawAddress)
+      ? DEFAULT_PLACEHOLDER_ADDRESS
+      : rawAddress;
+    if (isPlaceholderAddress(rawAddress)) defaultedFields.push('العنوان');
+    if (!cleanUser) defaultedFields.push('اسم المستخدم');
+    if (!row.tempPassword.trim()) defaultedFields.push('كلمة المرور');
+
+    return {
+      rowIndex: idx,
+      status: 'new',
+      fullName: cleanName,
+      grade: resolvedGrade,
+      gender: row.gender,
+      birthDate: rawBirthDate,
+      phone: rawPhone,
+      parentPhone: finalParentPhone,
+      address: finalAddress,
+      username: cleanUser,
+      tempPassword: row.tempPassword.trim(),
+      defaultedFields,
+      updatedFields: [],
+    };
+  });
 }
