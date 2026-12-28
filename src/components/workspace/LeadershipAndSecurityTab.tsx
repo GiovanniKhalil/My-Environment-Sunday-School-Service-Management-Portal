@@ -135,6 +135,12 @@ export const LeadershipAndSecurityTab: React.FC<LeadershipAndSecurityTabProps> =
   const handleSaveServantProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingServant) return;
+    const canManageHeads =
+      currentUser.role === 'environment_owner' || currentUser.role === 'head_servant';
+    if (editingServant.role === 'head_servant' && !canManageHeads) {
+      setError('ليس لديك صلاحية لتعديل ملف أمين الفصل.');
+      return;
+    }
     setError('');
     try {
       await updateServantInFirestore(
@@ -156,10 +162,15 @@ export const LeadershipAndSecurityTab: React.FC<LeadershipAndSecurityTabProps> =
   const handleReviewChangeRequest = async (id: string, status: 'approved' | 'rejected') => {
     const cr = changeRequests.find((c) => c.id === id);
     if (!cr) return;
-    const stu = bundle.students.find((s) => s.id === cr.studentId);
-    await reviewChangeRequestInFirestore(workspace.id, cr, status, currentUser.fullName, stu);
-    setFeedback(status === 'approved' ? 'تم اعتماد وتطبيق التعديل.' : 'تم رفض الطلب.');
-    await onRefresh();
+    setError('');
+    try {
+      const stu = bundle.students.find((s) => s.id === cr.studentId);
+      await reviewChangeRequestInFirestore(workspace.id, cr, status, currentUser.fullName, stu);
+      setFeedback(status === 'approved' ? 'تم اعتماد وتطبيق التعديل.' : 'تم رفض الطلب.');
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تنفيذ مراجعة الطلب.');
+    }
   };
 
   const handleSaveBranding = async (e: React.FormEvent) => {
@@ -302,7 +313,12 @@ export const LeadershipAndSecurityTab: React.FC<LeadershipAndSecurityTabProps> =
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {servants.map((srv) => {
-              const canEdit = isAdmin || srv.id === currentUser.linkedProfileId;
+              const canManageHeads =
+                currentUser.role === 'environment_owner' || currentUser.role === 'head_servant';
+              const canEdit =
+                srv.role === 'head_servant'
+                  ? canManageHeads
+                  : isAdmin || srv.id === currentUser.linkedProfileId;
               return (
                 <article
                   key={srv.id}
@@ -575,6 +591,7 @@ export const LeadershipAndSecurityTab: React.FC<LeadershipAndSecurityTabProps> =
                 />
                 <PasswordInput
                   required
+                  minLength={6}
                   value={newServantForm.tempPassword}
                   onChange={(e) => setNewServantForm({ ...newServantForm, tempPassword: e.target.value })}
                   placeholder="كلمة مرور مؤقتة"
@@ -628,11 +645,16 @@ export const LeadershipAndSecurityTab: React.FC<LeadershipAndSecurityTabProps> =
                       required
                       minLength={2}
                       dir="ltr"
+                      disabled={
+                        editingServant.role === 'head_servant' &&
+                        currentUser.role !== 'environment_owner' &&
+                        currentUser.role !== 'head_servant'
+                      }
                       value={editingServant.username}
                       onChange={(e) =>
                         setEditingServant({ ...editingServant, username: e.target.value })
                       }
-                      className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2 text-sm font-mono text-left"
+                      className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2 text-sm font-mono text-left disabled:opacity-60"
                     />
                   </div>
                   <div>

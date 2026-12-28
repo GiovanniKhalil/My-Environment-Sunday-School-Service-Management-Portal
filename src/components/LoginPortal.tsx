@@ -25,18 +25,24 @@ import { PasswordInput } from './PasswordInput';
 
 interface LoginPortalProps {
   ownerEmail: string;
+  initialNotice?: string;
+  onDismissNotice?: () => void;
   onAuthenticated: (user: SessionUser, workspace: Workspace | null) => void;
 }
 
 export const LoginPortal: React.FC<LoginPortalProps> = ({
   ownerEmail: _ownerEmail,
+  initialNotice,
+  onDismissNotice,
   onAuthenticated,
 }) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [registerError, setRegisterError] = useState('');
+  const [resetError, setResetError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
   // Modals
@@ -64,8 +70,9 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
+    setLoginError('');
     setSuccessMsg('');
+    onDismissNotice?.();
     setLoading(true);
     try {
       // Try logging in as Environment Owner first
@@ -74,27 +81,41 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
         onAuthenticated(ownerUser, null);
         return;
       } catch (ownerErr) {
-        // If owner login fails, try normal workspace login
+        const msg = ownerErr instanceof Error ? ownerErr.message : '';
+        const code = (ownerErr as { code?: string })?.code || '';
+        const isNetworkOrUnavailable =
+          code === 'unavailable' ||
+          code === 'deadline-exceeded' ||
+          msg.toLowerCase().includes('network') ||
+          msg.toLowerCase().includes('offline') ||
+          msg.includes('الاتصال');
+        if (isNetworkOrUnavailable) {
+          throw new Error('تعذر الاتصال بالخادم. يرجى التحقق من اتصال الإنترنت والمحاولة مرة أخرى.');
+        }
+        // Only fall back to workspace login when owner creds didn't match or aren't configured
         const { user, workspace } = await loginWithCredentials(username, password);
         onAuthenticated(user, workspace);
         return;
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول. يرجى التحقق من اسم المستخدم وكلمة المرور.');
+      setLoginError(
+        err instanceof Error ? err.message : 'تعذر تسجيل الدخول. يرجى التحقق من اسم المستخدم وكلمة المرور.'
+      );
     } finally {
       setLoading(false);
     }
   };
 
   const handleGoogleOwnerLogin = async () => {
-    setError('');
+    setLoginError('');
     setSuccessMsg('');
+    onDismissNotice?.();
     setGoogleLoading(true);
     try {
       const ownerUser = await loginWithGoogleOwner();
       onAuthenticated(ownerUser, null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول بحساب Google.');
+      setLoginError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول بحساب Google.');
     } finally {
       setGoogleLoading(false);
     }
@@ -102,14 +123,15 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
 
   const handleRegisterApplicant = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
+    setRegisterError('');
     setLoading(true);
     try {
       const user = await registerApplicantInFirestore(regForm);
       setShowRegisterModal(false);
+      setRegisterError('');
       onAuthenticated(user, null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر إرسال الطلب.');
+      setRegisterError(err instanceof Error ? err.message : 'تعذر إرسال الطلب.');
     } finally {
       setLoading(false);
     }
@@ -117,7 +139,7 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
 
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
+    setResetError('');
     setLoading(true);
     try {
       await resetPasswordWithPhoneInFirestore(
@@ -126,10 +148,11 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
         resetForm.newPassword
       );
       setShowResetModal(false);
+      setResetError('');
       setSuccessMsg('تم تحديث كلمة المرور بنجاح. يمكنك الآن تسجيل الدخول بكلمة المرور الجديدة.');
       setResetForm({ username: '', phone: '', newPassword: '' });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر استعادة كلمة المرور.');
+      setResetError(err instanceof Error ? err.message : 'تعذر استعادة كلمة المرور.');
     } finally {
       setLoading(false);
     }
@@ -167,7 +190,7 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
           <button
             type="button"
             onClick={() => {
-              setError('');
+              setRegisterError('');
               setShowRegisterModal(true);
             }}
             className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-[#7A1523] hover:bg-[#620F1B] text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
@@ -253,16 +276,16 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
                 </div>
               </div>
 
-              {error && (
+              {loginError && (
                 <div className="mb-4 px-4 py-3 rounded-xl bg-[#FDF2F4] border border-[#7A1523]/25 text-xs font-semibold text-[#7A1523]">
-                  {error}
+                  {loginError}
                 </div>
               )}
 
-              {successMsg && (
+              {(successMsg || initialNotice) && (
                 <div className="mb-4 px-4 py-3 rounded-xl bg-[#FBF2D8] border border-[#D4AF37]/40 text-xs font-semibold text-[#2C1813] flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-[#A46714] shrink-0" />
-                  <span>{successMsg}</span>
+                  <span>{successMsg || initialNotice}</span>
                 </div>
               )}
 
@@ -299,7 +322,7 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setError('');
+                      setResetError('');
                       setShowResetModal(true);
                     }}
                     className="text-[#7A1523] hover:underline font-semibold cursor-pointer"
@@ -309,7 +332,7 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setError('');
+                      setRegisterError('');
                       setShowRegisterModal(true);
                     }}
                     className="text-[#A46714] hover:underline font-bold cursor-pointer"
@@ -369,16 +392,19 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setShowRegisterModal(false)}
+                onClick={() => {
+                  setRegisterError('');
+                  setShowRegisterModal(false);
+                }}
                 className="p-2 rounded-xl hover:bg-[#FAF6EE] text-[#755953] cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {error && (
+            {registerError && (
               <div className="mb-4 px-4 py-2.5 rounded-xl bg-[#FDF2F4] text-xs text-[#7A1523] font-semibold">
-                {error}
+                {registerError}
               </div>
             )}
 
@@ -485,7 +511,10 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
               <div className="flex items-center justify-end gap-3 pt-3">
                 <button
                   type="button"
-                  onClick={() => setShowRegisterModal(false)}
+                  onClick={() => {
+                    setRegisterError('');
+                    setShowRegisterModal(false);
+                  }}
                   className="px-4 py-2.5 rounded-xl border border-[#EAE0D5] text-xs font-bold text-[#755953] hover:bg-[#FAF6EE] cursor-pointer"
                 >
                   إلغاء
@@ -511,15 +540,18 @@ export const LoginPortal: React.FC<LoginPortalProps> = ({
               <h3 className="text-lg font-extrabold text-[#2C1813]">استعادة كلمة المرور</h3>
               <button
                 type="button"
-                onClick={() => setShowResetModal(false)}
+                onClick={() => {
+                  setResetError('');
+                  setShowResetModal(false);
+                }}
                 className="p-2 rounded-xl hover:bg-[#FAF6EE] text-[#755953] cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            {error && (
+            {resetError && (
               <div className="mb-4 px-4 py-2.5 rounded-xl bg-[#FDF2F4] text-xs text-[#7A1523] font-semibold">
-                {error}
+                {resetError}
               </div>
             )}
             <form onSubmit={handleResetPassword} className="space-y-4">

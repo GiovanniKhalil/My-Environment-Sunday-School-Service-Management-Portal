@@ -21,6 +21,7 @@ export const ApplicantPortal: React.FC<ApplicantPortalProps> = ({
   const [liveRole, setLiveRole] = useState(user.role);
   const [liveWorkspaceId, setLiveWorkspaceId] = useState(user.workspaceId);
   const [entering, setEntering] = useState(false);
+  const [activationNotice, setActivationNotice] = useState('');
 
   useEffect(() => {
     const unsub = onSnapshot(
@@ -52,8 +53,13 @@ export const ApplicantPortal: React.FC<ApplicantPortalProps> = ({
   const handleEnterActivatedWorkspace = async () => {
     if (!onSessionActivated) return;
     setEntering(true);
+    setActivationNotice('');
     try {
       await onSessionActivated();
+    } catch {
+      setActivationNotice(
+        'تم تفعيل حسابك بنجاح، يرجى تسجيل الدخول مجدداً بكلمة المرور الجديدة التي أرسلها لك صاحب المنصة.'
+      );
     } finally {
       setEntering(false);
     }
@@ -92,26 +98,42 @@ export const ApplicantPortal: React.FC<ApplicantPortalProps> = ({
 
       <main className="max-w-6xl mx-auto px-3 sm:px-6 py-6 sm:py-8 space-y-6">
         {isActivated && (
-          <section className="bg-emerald-50 border border-emerald-200 rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0" />
-              <div>
-                <h2 className="font-extrabold text-sm sm:text-base text-emerald-900">
-                  تم اعتماد وتدشين مساحة فصلك بنجاح!
-                </h2>
-                <p className="text-xs text-emerald-800 mt-0.5">
-                  يمكنك الآن الدخول مباشرة إلى لوحة إدارة فصلك كأمين فصل.
-                </p>
+          <section className="bg-emerald-50 border border-emerald-200 rounded-3xl p-5 sm:p-6 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0" />
+                <div>
+                  <h2 className="font-extrabold text-sm sm:text-base text-emerald-900">
+                    تم اعتماد وتدشين مساحة فصلك بنجاح!
+                  </h2>
+                  <p className="text-xs text-emerald-800 mt-0.5">
+                    تم تحديث صلاحياتك إلى «أمين فصل». قد يُطلب منك إعادة تسجيل الدخول بكلمة المرور المؤقتة الجديدة.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleEnterActivatedWorkspace()}
+                  disabled={entering}
+                  className="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer shrink-0"
+                >
+                  {entering ? 'جاري الدخول...' : 'الدخول إلى مساحة الفصل الآن'}
+                </button>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => void handleEnterActivatedWorkspace()}
-              disabled={entering}
-              className="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer shrink-0"
-            >
-              {entering ? 'جاري الدخول...' : 'الدخول إلى مساحة الفصل الآن'}
-            </button>
+            {activationNotice && (
+              <div className="px-4 py-2.5 rounded-xl bg-white border border-emerald-200 text-xs font-bold text-[#7A1523] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span>{activationNotice}</span>
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#7A1523] text-white text-xs font-bold cursor-pointer shrink-0"
+                >
+                  تسجيل الدخول الآن
+                </button>
+              </div>
+            )}
           </section>
         )}
 

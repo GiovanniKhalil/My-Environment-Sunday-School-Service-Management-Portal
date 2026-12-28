@@ -50,11 +50,13 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
   onChanged,
 }) => {
   const stageNames = useMemo(() => getWorkspaceStageNames(workspace), [workspace]);
-  const canManageAll =
+  const canManageWorkspace =
     currentUserRole === 'environment_owner' ||
     currentUserRole === 'head_servant' ||
     currentUserRole === 'assistant_head';
-  const canManageWorkspace = canManageAll;
+  const canManageHeadServants =
+    currentUserRole === 'environment_owner' || currentUserRole === 'head_servant';
+  const canAssignHeadRole = currentUserRole === 'environment_owner';
 
   const [filter, setFilter] = useState<AccountFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -133,11 +135,12 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
 
   const canModifyAccount = (acc: WorkspaceAccount): boolean => {
     if (!canManageWorkspace) return false;
-    if (acc.role === 'head_servant' && !canManageAll) return false;
+    if (acc.role === 'head_servant' && !canManageHeadServants) return false;
     return true;
   };
 
   const handleOpenReset = (acc: WorkspaceAccount) => {
+    if (!canModifyAccount(acc)) return;
     setError('');
     setEditUserTargetId('');
     setResetTargetId(acc.id);
@@ -145,9 +148,13 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
   };
 
   const handleSaveResetPassword = async (acc: WorkspaceAccount) => {
+    if (!canModifyAccount(acc)) {
+      setError('ليس لديك صلاحية لتعديل حساب أمين الفصل.');
+      return;
+    }
     const clean = tempPassInput.trim();
-    if (clean.length < 4) {
-      setError('كلمة المرور المؤقتة يجب أن لا تقل عن 4 أحرف.');
+    if (clean.length < 6) {
+      setError('كلمة المرور المؤقتة يجب أن لا تقل عن 6 أحرف.');
       return;
     }
     setError('');
@@ -206,6 +213,18 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
   const handleSaveEditAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editAccountTarget) return;
+    if (!canModifyAccount(editAccountTarget)) {
+      setError('ليس لديك صلاحية لتعديل حساب أمين الفصل.');
+      return;
+    }
+    if (
+      editAccountForm.role === 'head_servant' &&
+      editAccountTarget.role !== 'head_servant' &&
+      !canAssignHeadRole
+    ) {
+      setError('ترقية حساب إلى «أمين الفصل» متاحة لصاحب المنصة فقط.');
+      return;
+    }
     setError('');
     setSavingEditAccount(true);
     try {
@@ -748,7 +767,7 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
                   <div className="flex items-center gap-1.5">
                     <PasswordInput
                       required
-                      minLength={4}
+                      minLength={6}
                       value={addForm.tempPassword}
                       onChange={(e) => setAddForm({ ...addForm, tempPassword: e.target.value })}
                       defaultVisible
@@ -865,6 +884,7 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
                   <label className="block text-xs font-bold mb-1">الدور في الفصل</label>
                   <select
                     value={editAccountForm.role}
+                    disabled={editAccountTarget.role === 'head_servant' && !canAssignHeadRole}
                     onChange={(e) =>
                       setEditAccountForm({
                         ...editAccountForm,
@@ -875,9 +895,11 @@ export const AccountsSecurityPanel: React.FC<AccountsSecurityPanelProps> = ({
                           | 'student',
                       })
                     }
-                    className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] focus:border-[#7A1523] focus:outline-none rounded-xl px-3 py-2.5 text-sm"
+                    className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] focus:border-[#7A1523] focus:outline-none rounded-xl px-3 py-2.5 text-sm disabled:opacity-60"
                   >
-                    {canManageAll && <option value="head_servant">أمين الفصل</option>}
+                    {(canAssignHeadRole || editAccountTarget.role === 'head_servant') && (
+                      <option value="head_servant">أمين الفصل</option>
+                    )}
                     <option value="assistant_head">أمين مساعد</option>
                     <option value="servant">خادم</option>
                     <option value="student">مخدوم</option>

@@ -15,7 +15,7 @@ import type {
   SessionUser,
   WorkspaceBundle,
 } from '../../types';
-import { buildWhatsAppUrl, formatArabicDate, resolveLogoUrl } from '../../utils/api';
+import { buildWhatsAppUrl, formatArabicDate, getLocalIsoDate, resolveLogoUrl } from '../../utils/api';
 import { submitChangeRequestInFirestore } from '../../services/firestoreService';
 
 interface StudentPortalProps {
@@ -49,12 +49,16 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
     );
   }
 
+  const todayIso = getLocalIsoDate();
+  const matchesGrade = (s: WorkspaceBundle['monthlySchedules'][number]) =>
+    s.stageLessons?.some((sl) => sl.stageName === student.grade && sl.lessonTitle) ||
+    s.grade === student.grade;
+  const upcomingSchedules = bundle.monthlySchedules.filter((s) => s.date && s.date >= todayIso);
   const nextSchedule =
-    bundle.monthlySchedules.find(
-      (s) =>
-        s.stageLessons?.some((sl) => sl.stageName === student.grade && sl.lessonTitle) ||
-        s.grade === student.grade
-    ) || bundle.monthlySchedules[0];
+    upcomingSchedules.find(matchesGrade) ||
+    upcomingSchedules[0] ||
+    [...bundle.monthlySchedules].reverse().find(matchesGrade) ||
+    bundle.monthlySchedules[bundle.monthlySchedules.length - 1];
   const matchedStageLesson =
     nextSchedule?.stageLessons?.find((sl) => sl.stageName === student.grade) ||
     nextSchedule?.stageLessons?.[0];
@@ -408,6 +412,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                 <input
                   type="text"
                   required
+                  maxLength={300}
                   value={reqValue}
                   onChange={(e) => setReqValue(e.target.value)}
                   className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2.5 text-sm"
@@ -417,6 +422,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                 <label className="block text-xs font-bold mb-1">ملاحظات / سبب التعديل</label>
                 <textarea
                   rows={2}
+                  maxLength={400}
                   value={reqReason}
                   onChange={(e) => setReqReason(e.target.value)}
                   className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2.5 text-sm"

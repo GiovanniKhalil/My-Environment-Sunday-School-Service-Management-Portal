@@ -100,6 +100,13 @@ service cloud.firestore {
         : activeSessionData().linkedProfileId;
     }
 
+    function isWorkspaceHeadOrOwner(workspaceId) {
+      return isEnvironmentOwner() || (
+        isWorkspaceMember(workspaceId) &&
+        memberRole(workspaceId) == 'head_servant'
+      );
+    }
+
     function isWorkspaceAdmin(workspaceId) {
       return isEnvironmentOwner() || (
         isWorkspaceMember(workspaceId) &&
@@ -434,15 +441,15 @@ service cloud.firestore {
         isValidId(data.id) &&
         data.workspaceId == workspaceId &&
         data.date is string && data.date.size() <= 20 &&
-        data.grade is string && data.grade.size() <= 80 &&
+        data.grade is string && data.grade.size() <= 1000 &&
         data.lessonTitle is string && data.lessonTitle.size() <= 200 &&
         data.createdAt is string && data.createdAt.size() <= 64 &&
         (!('dateLabel' in data) || (data.dateLabel is string && data.dateLabel.size() <= 120)) &&
         (!('memoryVerse' in data) || (data.memoryVerse is string && data.memoryVerse.size() <= 300)) &&
         (!('primaryTeacherId' in data) || (data.primaryTeacherId is string && data.primaryTeacherId.size() <= 128)) &&
-        (!('primaryTeacherName' in data) || (data.primaryTeacherName is string && data.primaryTeacherName.size() <= 120)) &&
+        (!('primaryTeacherName' in data) || (data.primaryTeacherName is string && data.primaryTeacherName.size() <= 160)) &&
         (!('backupTeacherId' in data) || (data.backupTeacherId is string && data.backupTeacherId.size() <= 128)) &&
-        (!('backupTeacherName' in data) || (data.backupTeacherName is string && data.backupTeacherName.size() <= 120)) &&
+        (!('backupTeacherName' in data) || (data.backupTeacherName is string && data.backupTeacherName.size() <= 160)) &&
         (!('stageLessons' in data) || (data.stageLessons is list && data.stageLessons.size() <= 15 && (data.stageLessons.size() == 0 || data.stageLessons[0] is map))) &&
         (!('segments' in data) || data.segments is map) &&
         (!('segmentDetails' in data) || data.segmentDetails is map) &&
@@ -463,11 +470,11 @@ service cloud.firestore {
         data.studentId is string && data.studentId.size() <= 128 &&
         data.servantId is string && data.servantId.size() <= 128 &&
         data.status in ['pending', 'called', 'visited', 'no_answer', 'special_care'] &&
-        (!('studentName' in data) || (data.studentName is string && data.studentName.size() <= 120)) &&
-        (!('studentGrade' in data) || (data.studentGrade is string && data.studentGrade.size() <= 80)) &&
-        (!('studentPhone' in data) || (data.studentPhone is string && data.studentPhone.size() <= 32)) &&
-        (!('parentPhone' in data) || (data.parentPhone is string && data.parentPhone.size() <= 32)) &&
-        (!('servantName' in data) || (data.servantName is string && data.servantName.size() <= 120)) &&
+        (!('studentName' in data) || (data.studentName is string && data.studentName.size() <= 160)) &&
+        (!('studentGrade' in data) || (data.studentGrade is string && data.studentGrade.size() <= 160)) &&
+        (!('studentPhone' in data) || (data.studentPhone is string && data.studentPhone.size() <= 40)) &&
+        (!('parentPhone' in data) || (data.parentPhone is string && data.parentPhone.size() <= 40)) &&
+        (!('servantName' in data) || (data.servantName is string && data.servantName.size() <= 160)) &&
         (!('weekLabel' in data) || (data.weekLabel is string && data.weekLabel.size() <= 64)) &&
         (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
         (!('lastUpdatedAt' in data) || (data.lastUpdatedAt is string && data.lastUpdatedAt.size() <= 64));
@@ -504,9 +511,9 @@ service cloud.firestore {
         data.newValue is string && data.newValue.size() <= 300 &&
         data.status in ['pending', 'approved', 'rejected'] &&
         data.createdAt is string && data.createdAt.size() <= 64 &&
-        (!('studentName' in data) || (data.studentName is string && data.studentName.size() <= 120)) &&
+        (!('studentName' in data) || (data.studentName is string && data.studentName.size() <= 160)) &&
         (!('ownerUid' in data) || (data.ownerUid is string && data.ownerUid.size() <= 128)) &&
-        (!('requestedByUsername' in data) || (data.requestedByUsername is string && data.requestedByUsername.size() <= 64)) &&
+        (!('requestedByUsername' in data) || (data.requestedByUsername is string && data.requestedByUsername.size() <= 100)) &&
         (!('oldValue' in data) || (data.oldValue is string && data.oldValue.size() <= 300)) &&
         (!('reason' in data) || (data.reason is string && data.reason.size() <= 400)) &&
         (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 120)) &&
@@ -521,7 +528,7 @@ service cloud.firestore {
         data.servantId is string && data.servantId.size() <= 128 &&
         data.action is string && data.action.size() <= 120 &&
         data.createdAt is string && data.createdAt.size() <= 64 &&
-        (!('servantName' in data) || (data.servantName is string && data.servantName.size() <= 120)) &&
+        (!('servantName' in data) || (data.servantName is string && data.servantName.size() <= 160)) &&
         (!('details' in data) || (data.details is string && data.details.size() <= 500));
     }
 
@@ -575,7 +582,8 @@ service cloud.firestore {
           incoming().workspaceId != '' &&
           existsAfter(/databases/$(database)/documents/workspaces/$(incoming().workspaceId)) &&
           (
-            (isWorkspaceAdmin(incoming().workspaceId) && incoming().role in ['head_servant', 'assistant_head', 'servant', 'student']) ||
+            (isWorkspaceHeadOrOwner(incoming().workspaceId) && incoming().role == 'head_servant') ||
+            (isWorkspaceAdmin(incoming().workspaceId) && incoming().role in ['assistant_head', 'servant', 'student']) ||
             (isWorkspaceServantOrAbove(incoming().workspaceId) && incoming().role == 'student')
           )
         ) ||
@@ -591,7 +599,15 @@ service cloud.firestore {
         isEnvironmentOwner() ||
         (
           existing().workspaceId != '' &&
-          isWorkspaceAdmin(existing().workspaceId) &&
+          isWorkspaceActive(existing().workspaceId) &&
+          (
+            isWorkspaceHeadOrOwner(existing().workspaceId) ||
+            (
+              isWorkspaceAdmin(existing().workspaceId) &&
+              existing().role != 'head_servant' &&
+              incoming().role in ['assistant_head', 'servant', 'student']
+            )
+          ) &&
           incoming().workspaceId == existing().workspaceId &&
           incoming().userId == existing().userId &&
           incoming().role in ['head_servant', 'assistant_head', 'servant', 'student'] &&
@@ -651,10 +667,15 @@ service cloud.firestore {
         isEnvironmentOwner() ||
         (
           existing().workspaceId != '' &&
-          isWorkspaceAdmin(existing().workspaceId)
+          isWorkspaceActive(existing().workspaceId) &&
+          (
+            (existing().role == 'head_servant' && isWorkspaceHeadOrOwner(existing().workspaceId)) ||
+            (existing().role != 'head_servant' && isWorkspaceAdmin(existing().workspaceId))
+          )
         ) ||
         (
           existing().workspaceId != '' &&
+          isWorkspaceActive(existing().workspaceId) &&
           existing().role == 'student' &&
           isWorkspaceServantOrAbove(existing().workspaceId)
         )
@@ -702,7 +723,8 @@ service cloud.firestore {
           incoming().workspaceId != '' &&
           existsAfter(/databases/$(database)/documents/workspaces/$(incoming().workspaceId)) &&
           (
-            (isWorkspaceAdmin(incoming().workspaceId) && incoming().role in ['head_servant', 'assistant_head', 'servant', 'student']) ||
+            (isWorkspaceHeadOrOwner(incoming().workspaceId) && incoming().role == 'head_servant') ||
+            (isWorkspaceAdmin(incoming().workspaceId) && incoming().role in ['assistant_head', 'servant', 'student']) ||
             (isWorkspaceServantOrAbove(incoming().workspaceId) && incoming().role == 'student')
           )
         ) ||
@@ -718,7 +740,15 @@ service cloud.firestore {
         (
           'workspaceId' in existing() &&
           existing().workspaceId != '' &&
-          isWorkspaceAdmin(existing().workspaceId) &&
+          isWorkspaceActive(existing().workspaceId) &&
+          (
+            isWorkspaceHeadOrOwner(existing().workspaceId) ||
+            (
+              isWorkspaceAdmin(existing().workspaceId) &&
+              existing().role != 'head_servant' &&
+              incoming().role in ['assistant_head', 'servant', 'student']
+            )
+          ) &&
           incoming().workspaceId == existing().workspaceId &&
           incoming().role in ['head_servant', 'assistant_head', 'servant', 'student'] &&
           incoming().createdAt == existing().createdAt
@@ -726,6 +756,7 @@ service cloud.firestore {
         (
           'workspaceId' in existing() &&
           existing().workspaceId != '' &&
+          isWorkspaceActive(existing().workspaceId) &&
           isWorkspaceServantOrAbove(existing().workspaceId) &&
           existing().role == 'student' &&
           incoming().role == 'student' &&
@@ -745,7 +776,15 @@ service cloud.firestore {
       );
       allow delete: if isSignedIn() && isValidId(userId) && (
         isEnvironmentOwner() ||
-        ('workspaceId' in existing() && existing().workspaceId != '' && isWorkspaceAdmin(existing().workspaceId))
+        (
+          'workspaceId' in existing() &&
+          existing().workspaceId != '' &&
+          isWorkspaceActive(existing().workspaceId) &&
+          (
+            (existing().role == 'head_servant' && isWorkspaceHeadOrOwner(existing().workspaceId)) ||
+            (existing().role != 'head_servant' && isWorkspaceAdmin(existing().workspaceId))
+          )
+        )
       );
 
       match /private/{docId} {
@@ -761,7 +800,21 @@ service cloud.firestore {
             (
               existsAfter(/databases/$(database)/documents/globalUsers/$(userId)) &&
               getAfter(/databases/$(database)/documents/globalUsers/$(userId)).data.workspaceId != '' &&
-              isWorkspaceServantOrAbove(getAfter(/databases/$(database)/documents/globalUsers/$(userId)).data.workspaceId)
+              isWorkspaceActive(getAfter(/databases/$(database)/documents/globalUsers/$(userId)).data.workspaceId) &&
+              (
+                (
+                  getAfter(/databases/$(database)/documents/globalUsers/$(userId)).data.role == 'head_servant' &&
+                  isWorkspaceHeadOrOwner(getAfter(/databases/$(database)/documents/globalUsers/$(userId)).data.workspaceId)
+                ) ||
+                (
+                  getAfter(/databases/$(database)/documents/globalUsers/$(userId)).data.role in ['assistant_head', 'servant'] &&
+                  isWorkspaceAdmin(getAfter(/databases/$(database)/documents/globalUsers/$(userId)).data.workspaceId)
+                ) ||
+                (
+                  getAfter(/databases/$(database)/documents/globalUsers/$(userId)).data.role == 'student' &&
+                  isWorkspaceServantOrAbove(getAfter(/databases/$(database)/documents/globalUsers/$(userId)).data.workspaceId)
+                )
+              )
             )
           );
         allow update: if isSignedIn() && isValidId(userId) && isValidId(docId) &&
@@ -770,11 +823,22 @@ service cloud.firestore {
             (
               exists(/databases/$(database)/documents/globalUsers/$(userId)) &&
               get(/databases/$(database)/documents/globalUsers/$(userId)).data.workspaceId != '' &&
-              isWorkspaceAdmin(get(/databases/$(database)/documents/globalUsers/$(userId)).data.workspaceId)
+              isWorkspaceActive(get(/databases/$(database)/documents/globalUsers/$(userId)).data.workspaceId) &&
+              (
+                (
+                  get(/databases/$(database)/documents/globalUsers/$(userId)).data.role == 'head_servant' &&
+                  isWorkspaceHeadOrOwner(get(/databases/$(database)/documents/globalUsers/$(userId)).data.workspaceId)
+                ) ||
+                (
+                  get(/databases/$(database)/documents/globalUsers/$(userId)).data.role != 'head_servant' &&
+                  isWorkspaceAdmin(get(/databases/$(database)/documents/globalUsers/$(userId)).data.workspaceId)
+                )
+              )
             ) ||
             (
               exists(/databases/$(database)/documents/globalUsers/$(userId)) &&
               get(/databases/$(database)/documents/globalUsers/$(userId)).data.workspaceId != '' &&
+              isWorkspaceActive(get(/databases/$(database)/documents/globalUsers/$(userId)).data.workspaceId) &&
               get(/databases/$(database)/documents/globalUsers/$(userId)).data.role == 'student' &&
               isWorkspaceServantOrAbove(get(/databases/$(database)/documents/globalUsers/$(userId)).data.workspaceId) &&
               incoming().userId == existing().userId &&
@@ -793,7 +857,17 @@ service cloud.firestore {
           (
             exists(/databases/$(database)/documents/globalUsers/$(userId)) &&
             get(/databases/$(database)/documents/globalUsers/$(userId)).data.workspaceId != '' &&
-            isWorkspaceAdmin(get(/databases/$(database)/documents/globalUsers/$(userId)).data.workspaceId)
+            isWorkspaceActive(get(/databases/$(database)/documents/globalUsers/$(userId)).data.workspaceId) &&
+            (
+              (
+                get(/databases/$(database)/documents/globalUsers/$(userId)).data.role == 'head_servant' &&
+                isWorkspaceHeadOrOwner(get(/databases/$(database)/documents/globalUsers/$(userId)).data.workspaceId)
+              ) ||
+              (
+                get(/databases/$(database)/documents/globalUsers/$(userId)).data.role != 'head_servant' &&
+                isWorkspaceAdmin(get(/databases/$(database)/documents/globalUsers/$(userId)).data.workspaceId)
+              )
+            )
           )
         );
       }
@@ -889,14 +963,23 @@ service cloud.firestore {
           existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
           isValidMember(incoming(), workspaceId) && (
             isEnvironmentOwner() ||
-            isWorkspaceAdmin(workspaceId) ||
+            (isWorkspaceActive(workspaceId) && isWorkspaceHeadOrOwner(workspaceId)) ||
+            (isWorkspaceActive(workspaceId) && isWorkspaceAdmin(workspaceId) && incoming().role != 'head_servant') ||
             (request.auth.uid == uid && hasValidWorkspaceLoginClaim(incoming(), uid, workspaceId))
           );
         allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(uid) &&
           isValidMember(incoming(), workspaceId) && (
             isEnvironmentOwner() ||
             (
-              isWorkspaceAdmin(workspaceId) &&
+              isWorkspaceActive(workspaceId) &&
+              (
+                isWorkspaceHeadOrOwner(workspaceId) ||
+                (
+                  isWorkspaceAdmin(workspaceId) &&
+                  existing().role != 'head_servant' &&
+                  incoming().role != 'head_servant'
+                )
+              ) &&
               incoming().uid == existing().uid &&
               incoming().workspaceId == existing().workspaceId &&
               incoming().createdAt == existing().createdAt &&
@@ -909,7 +992,10 @@ service cloud.firestore {
             )
           );
         allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(uid) && (
-          isEnvironmentOwner() || request.auth.uid == uid || isWorkspaceAdmin(workspaceId)
+          isEnvironmentOwner() ||
+          request.auth.uid == uid ||
+          (isWorkspaceActive(workspaceId) && existing().role == 'head_servant' && isWorkspaceHeadOrOwner(workspaceId)) ||
+          (isWorkspaceActive(workspaceId) && existing().role != 'head_servant' && isWorkspaceAdmin(workspaceId))
         );
       }
 
@@ -928,15 +1014,23 @@ service cloud.firestore {
           existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
           isValidWorkspaceAccount(incoming(), workspaceId) && (
             isEnvironmentOwner() ||
-            isWorkspaceAdmin(workspaceId) ||
-            (isWorkspaceServantOrAbove(workspaceId) && incoming().role == 'student')
+            (isWorkspaceActive(workspaceId) && isWorkspaceHeadOrOwner(workspaceId)) ||
+            (isWorkspaceActive(workspaceId) && isWorkspaceAdmin(workspaceId) && incoming().role != 'head_servant') ||
+            (isWorkspaceActive(workspaceId) && isWorkspaceServantOrAbove(workspaceId) && incoming().role == 'student')
           );
         allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(accountId) &&
           isValidWorkspaceAccount(incoming(), workspaceId) && (
             isEnvironmentOwner() ||
             (
               isWorkspaceActive(workspaceId) &&
-              isWorkspaceAdmin(workspaceId) &&
+              (
+                isWorkspaceHeadOrOwner(workspaceId) ||
+                (
+                  isWorkspaceAdmin(workspaceId) &&
+                  existing().role != 'head_servant' &&
+                  incoming().role != 'head_servant'
+                )
+              ) &&
               incoming().id == existing().id &&
               incoming().workspaceId == existing().workspaceId &&
               incoming().createdAt == existing().createdAt &&
@@ -970,7 +1064,9 @@ service cloud.firestore {
             )
           );
         allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(accountId) && (
-          isEnvironmentOwner() || isWorkspaceAdmin(workspaceId)
+          isEnvironmentOwner() ||
+          (isWorkspaceActive(workspaceId) && existing().role == 'head_servant' && isWorkspaceHeadOrOwner(workspaceId)) ||
+          (isWorkspaceActive(workspaceId) && existing().role != 'head_servant' && isWorkspaceAdmin(workspaceId))
         );
       }
 
@@ -1017,13 +1113,24 @@ service cloud.firestore {
         );
         allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(servantId) &&
           existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
-          isValidServant(incoming(), workspaceId) &&
-          isWorkspaceAdmin(workspaceId);
+          isValidServant(incoming(), workspaceId) && (
+            isEnvironmentOwner() ||
+            (isWorkspaceActive(workspaceId) && isWorkspaceHeadOrOwner(workspaceId)) ||
+            (isWorkspaceActive(workspaceId) && isWorkspaceAdmin(workspaceId) && incoming().role != 'head_servant')
+          );
         allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(servantId) &&
           isValidServant(incoming(), workspaceId) && (
             isEnvironmentOwner() ||
             (
-              isWorkspaceAdmin(workspaceId) &&
+              isWorkspaceActive(workspaceId) &&
+              (
+                isWorkspaceHeadOrOwner(workspaceId) ||
+                (
+                  isWorkspaceAdmin(workspaceId) &&
+                  existing().role != 'head_servant' &&
+                  incoming().role != 'head_servant'
+                )
+              ) &&
               incoming().id == existing().id &&
               incoming().workspaceId == existing().workspaceId &&
               incoming().createdAt == existing().createdAt &&
@@ -1033,7 +1140,9 @@ service cloud.firestore {
               ])
             ) ||
             (
+              isWorkspaceActive(workspaceId) &&
               isWorkspaceServantOrAbove(workspaceId) &&
+              memberLinkedProfileId(workspaceId) == servantId &&
               incoming().id == existing().id &&
               incoming().workspaceId == existing().workspaceId &&
               incoming().role == existing().role &&
@@ -1043,7 +1152,11 @@ service cloud.firestore {
               ])
             )
           );
-        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(servantId) && isWorkspaceAdmin(workspaceId);
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(servantId) && (
+          isEnvironmentOwner() ||
+          (isWorkspaceActive(workspaceId) && existing().role == 'head_servant' && isWorkspaceHeadOrOwner(workspaceId)) ||
+          (isWorkspaceActive(workspaceId) && existing().role != 'head_servant' && isWorkspaceAdmin(workspaceId))
+        );
       }
 
       // Monthly Schedules Subcollection
@@ -1055,12 +1168,13 @@ service cloud.firestore {
           isSignedIn() && isWorkspaceMember(workspaceId)
         );
         allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(scheduleId) &&
-          workspaceExists(workspaceId) && isValidMonthlySchedule(incoming(), workspaceId) &&
-          isWorkspaceServantOrAbove(workspaceId);
+          isValidMonthlySchedule(incoming(), workspaceId) &&
+          (isEnvironmentOwner() || (isWorkspaceActive(workspaceId) && isWorkspaceServantOrAbove(workspaceId)));
         allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(scheduleId) &&
           isValidMonthlySchedule(incoming(), workspaceId) && (
             isEnvironmentOwner() ||
             (
+              isWorkspaceActive(workspaceId) &&
               isWorkspaceServantOrAbove(workspaceId) &&
               incoming().id == existing().id &&
               incoming().workspaceId == existing().workspaceId &&
@@ -1073,7 +1187,8 @@ service cloud.firestore {
               ])
             )
           );
-        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(scheduleId) && isWorkspaceAdmin(workspaceId);
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(scheduleId) &&
+          (isEnvironmentOwner() || (isWorkspaceActive(workspaceId) && isWorkspaceAdmin(workspaceId)));
       }
 
       // Visitation Schedules Subcollection
@@ -1085,12 +1200,13 @@ service cloud.firestore {
           isSignedIn() && isWorkspaceServantOrAbove(workspaceId)
         );
         allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(visitId) &&
-          workspaceExists(workspaceId) && isValidVisitation(incoming(), workspaceId) &&
-          isWorkspaceServantOrAbove(workspaceId);
+          isValidVisitation(incoming(), workspaceId) &&
+          (isEnvironmentOwner() || (isWorkspaceActive(workspaceId) && isWorkspaceServantOrAbove(workspaceId)));
         allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(visitId) &&
           isValidVisitation(incoming(), workspaceId) && (
             isEnvironmentOwner() ||
             (
+              isWorkspaceActive(workspaceId) &&
               isWorkspaceServantOrAbove(workspaceId) &&
               incoming().id == existing().id &&
               incoming().workspaceId == existing().workspaceId &&
@@ -1099,7 +1215,8 @@ service cloud.firestore {
               ])
             )
           );
-        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(visitId) && isWorkspaceAdmin(workspaceId);
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(visitId) &&
+          (isEnvironmentOwner() || (isWorkspaceActive(workspaceId) && isWorkspaceAdmin(workspaceId)));
       }
 
       // Announcements Subcollection
@@ -1117,12 +1234,13 @@ service cloud.firestore {
             existing().target in ['all', 'students_only']
           );
         allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(announcementId) &&
-          workspaceExists(workspaceId) && isValidAnnouncement(incoming(), workspaceId) &&
-          isWorkspaceServantOrAbove(workspaceId);
+          isValidAnnouncement(incoming(), workspaceId) &&
+          (isEnvironmentOwner() || (isWorkspaceActive(workspaceId) && isWorkspaceServantOrAbove(workspaceId)));
         allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(announcementId) &&
           isValidAnnouncement(incoming(), workspaceId) && (
             isEnvironmentOwner() ||
             (
+              isWorkspaceActive(workspaceId) &&
               isWorkspaceAdmin(workspaceId) &&
               incoming().id == existing().id &&
               incoming().workspaceId == existing().workspaceId &&
@@ -1132,7 +1250,8 @@ service cloud.firestore {
               ])
             )
           );
-        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(announcementId) && isWorkspaceAdmin(workspaceId);
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(announcementId) &&
+          (isEnvironmentOwner() || (isWorkspaceActive(workspaceId) && isWorkspaceAdmin(workspaceId)));
       }
 
       // Change Requests Subcollection
@@ -1150,7 +1269,7 @@ service cloud.firestore {
           )
         );
         allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(requestId) &&
-          workspaceExists(workspaceId) && isValidChangeRequest(incoming(), workspaceId) &&
+          isWorkspaceActive(workspaceId) && isValidChangeRequest(incoming(), workspaceId) &&
           isWorkspaceMember(workspaceId) &&
           incoming().ownerUid == request.auth.uid &&
           incoming().status == 'pending';
@@ -1158,6 +1277,7 @@ service cloud.firestore {
           isValidChangeRequest(incoming(), workspaceId) && (
             isEnvironmentOwner() ||
             (
+              isWorkspaceActive(workspaceId) &&
               isWorkspaceAdmin(workspaceId) &&
               existing().status == 'pending' &&
               incoming().id == existing().id &&
@@ -1166,7 +1286,8 @@ service cloud.firestore {
               incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewedAt'])
             )
           );
-        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(requestId) && isWorkspaceAdmin(workspaceId);
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(requestId) &&
+          (isEnvironmentOwner() || (isWorkspaceActive(workspaceId) && isWorkspaceAdmin(workspaceId)));
       }
 
       // Servant Audit Logs Subcollection
@@ -1176,8 +1297,8 @@ service cloud.firestore {
         );
         allow list: if isEnvironmentOwner() || (isSignedIn() && isWorkspaceAdmin(workspaceId));
         allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(logId) &&
-          workspaceExists(workspaceId) && isValidServantLog(incoming(), workspaceId) &&
-          isWorkspaceServantOrAbove(workspaceId);
+          isValidServantLog(incoming(), workspaceId) &&
+          (isEnvironmentOwner() || (isWorkspaceActive(workspaceId) && isWorkspaceServantOrAbove(workspaceId)));
         allow update, delete: if isEnvironmentOwner();
       }
     }

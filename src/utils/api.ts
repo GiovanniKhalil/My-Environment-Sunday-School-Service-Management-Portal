@@ -1,69 +1,10 @@
 import * as XLSX from 'xlsx';
 import type { Student, Workspace, WorkspaceStage } from '../types';
-import { getCurrentOwnerFirebaseIdToken } from '../firebase';
-
-let inMemorySessionToken: string | null = null;
-
-export function setSessionToken(token: string | null): void {
-  inMemorySessionToken = token;
-}
-
-export function getSessionToken(): string | null {
-  return inMemorySessionToken;
-}
-
-export function clearSessionToken(): void {
-  inMemorySessionToken = null;
-}
-
-export async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const buildHeaders = async (tokenOverride?: string | null): Promise<Headers> => {
-    const headers = new Headers(options.headers || {});
-    if (!headers.has('Content-Type') && options.body && !(options.body instanceof FormData)) {
-      headers.set('Content-Type', 'application/json');
-    }
-    const token = tokenOverride !== undefined ? tokenOverride : inMemorySessionToken;
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`);
-    }
-    const fbIdToken = await getCurrentOwnerFirebaseIdToken();
-    if (fbIdToken) {
-      headers.set('X-Firebase-Id-Token', fbIdToken);
-    }
-    return headers;
-  };
-
-  let response = await fetch(url, {
-    ...options,
-    headers: await buildHeaders(),
-  });
-
-  if (response.status === 401 && !url.includes('/api/auth/')) {
-    const fbIdToken = await getCurrentOwnerFirebaseIdToken();
-    if (fbIdToken) {
-      const refreshResp = await fetch('/api/auth/google-owner', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken: fbIdToken }),
-      });
-      if (refreshResp.ok) {
-        const refreshed = (await refreshResp.json().catch(() => ({}))) as { token?: string };
-        if (refreshed.token) {
-          inMemorySessionToken = refreshed.token;
-          response = await fetch(url, {
-            ...options,
-            headers: await buildHeaders(refreshed.token),
-          });
-        }
-      }
-    }
-  }
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error((data as { error?: string }).error || 'حدث خطأ غير متوقع في الاتصال بالخادم.');
-  }
-  return data as T;
+export function getLocalIsoDate(date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 const COPTIC_EMBLEM_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
@@ -283,7 +224,7 @@ export function exportAttendanceToExcel(
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'تقرير الحضور');
   const safeName = className.replace(/[^\u0600-\u06FFa-zA-Z0-9_-]/g, '_');
-  XLSX.writeFile(wb, `تقرير_${safeName}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  XLSX.writeFile(wb, `تقرير_${safeName}_${getLocalIsoDate()}.xlsx`);
 }
 
 export interface ImportedStudentRow {
@@ -386,7 +327,7 @@ function formatCellBirthDate(val: unknown): string {
     }
   }
   if (val instanceof Date && !Number.isNaN(val.getTime())) {
-    return val.toISOString().slice(0, 10);
+    return getLocalIsoDate(val);
   }
   const str = String(val).trim();
   if (!str) return '';

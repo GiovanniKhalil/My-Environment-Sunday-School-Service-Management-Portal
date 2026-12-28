@@ -22,6 +22,7 @@ import {
   buildWhatsAppUrl,
   exportAttendanceToExcel,
   formatArabicDate,
+  getLocalIsoDate,
   getWorkspaceStageNames,
   resolveLogoUrl,
 } from '../../utils/api';
@@ -66,7 +67,7 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
   const [showAnnouncementModal, setShowAnnouncementModal] = useState(false);
 
   // Quick Attendance State
-  const [attDate, setAttDate] = useState(new Date().toISOString().slice(0, 10));
+  const [attDate, setAttDate] = useState(getLocalIsoDate());
   const [attSession, setAttSession] = useState<'sunday_school' | 'mass'>('sunday_school');
   const [attGrade, setAttGrade] = useState('all');
   const [attMap, setAttMap] = useState<Record<string, 'present' | 'absent'>>({});
@@ -98,6 +99,7 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
 
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [error, setError] = useState('');
 
   const todayMd = useMemo(() => {
     const now = new Date();
@@ -177,6 +179,7 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
   const handleSaveAttendance = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setError('');
     try {
       const targetStudents =
         attGrade === 'all' ? students : students.filter((s) => s.grade === attGrade);
@@ -195,6 +198,8 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
       setShowAttendanceModal(false);
       setFeedback('تم تسجيل الحضور والغياب وتحديث نسب المواظبة.');
       await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر حفظ كشف الحضور.');
     } finally {
       setSaving(false);
     }
@@ -202,10 +207,13 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
 
   const handleDeletePreset = async (presetId: string) => {
     setDeletingPresetId(presetId);
+    setError('');
     try {
       const next = actionPresets.filter((p) => p.id !== presetId);
       await updateWorkspaceActionPresetsInFirestore(workspace.id, next);
       await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر حذف القالب السريع.');
     } finally {
       setDeletingPresetId('');
     }
@@ -216,6 +224,7 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
     const cleanReason = ptsReason.trim();
     if (ptsSelectedIds.length === 0 || !cleanReason) return;
     setSaving(true);
+    setError('');
     try {
       await recordBulkPointsInFirestore(
         workspace.id,
@@ -254,6 +263,8 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
       setSaveAsPreset(false);
       setFeedback('تم تحديث رصيد النقاط للمخدومين المختارين.');
       await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحديث النقاط.');
     } finally {
       setSaving(false);
     }
@@ -262,20 +273,28 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
   const handleCreateAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setError('');
     try {
       await createAnnouncementInFirestore(workspace.id, annForm, currentUser);
       setShowAnnouncementModal(false);
       setAnnForm({ title: '', body: '', target: 'all', isUrgent: false });
       setFeedback('تم نشر الإعلان بنجاح.');
       await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر نشر الإعلان.');
     } finally {
       setSaving(false);
     }
   };
 
   const handleDeleteAnnouncement = async (id: string) => {
-    await deleteAnnouncementInFirestore(workspace.id, id);
-    await onRefresh();
+    setError('');
+    try {
+      await deleteAnnouncementInFirestore(workspace.id, id);
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر حذف الإعلان.');
+    }
   };
 
   const attFilteredStudents =
@@ -314,6 +333,14 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
         <div className="px-5 py-3 rounded-2xl bg-[#FBF2D8] border border-[#D4AF37]/40 text-xs font-bold text-[#2C1813] flex items-center justify-between">
           <span>{feedback}</span>
           <button type="button" onClick={() => setFeedback('')} className="cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+      {error && (
+        <div className="px-5 py-3 rounded-2xl bg-[#FDF2F4] border border-[#7A1523]/25 text-xs font-bold text-[#7A1523] flex items-center justify-between">
+          <span>{error}</span>
+          <button type="button" onClick={() => setError('')} className="cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -825,6 +852,7 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
                 <input
                   type="text"
                   required
+                  maxLength={300}
                   value={ptsReason}
                   onChange={(e) => setPtsReason(e.target.value)}
                   placeholder="سبب التعديل (إلزامي، مثال: حفظ مزمور الأسبوع)"
@@ -937,6 +965,7 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
               <input
                 type="text"
                 required
+                maxLength={160}
                 value={annForm.title}
                 onChange={(e) => setAnnForm({ ...annForm, title: e.target.value })}
                 placeholder="عنوان الإعلان"
@@ -945,6 +974,7 @@ export const ServantDashboard: React.FC<ServantDashboardProps> = ({
               <textarea
                 rows={3}
                 required
+                maxLength={2000}
                 value={annForm.body}
                 onChange={(e) => setAnnForm({ ...annForm, body: e.target.value })}
                 placeholder="تفاصيل الإعلان..."

@@ -23,6 +23,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
   const [activeWorkspace, setActiveWorkspace] = useState<Workspace | null>(null);
   const [inspectingWorkspace, setInspectingWorkspace] = useState<Workspace | null>(null);
+  const [loginNotice, setLoginNotice] = useState('');
 
   useEffect(() => {
     let mounted = true;
@@ -39,10 +40,11 @@ export default function App() {
               activeFbUser = null;
             }
           }
-          const { user, workspace } = await restoreSessionFromFirebaseAuth(activeFbUser);
+          const { user, workspace, notice } = await restoreSessionFromFirebaseAuth(activeFbUser);
           if (!mounted) return;
           setCurrentUser(user);
           setActiveWorkspace(workspace);
+          if (notice) setLoginNotice(notice);
           if (!user || user.role !== 'environment_owner') {
             setInspectingWorkspace(null);
           }
@@ -64,20 +66,23 @@ export default function App() {
   }, []);
 
   const handleAuthenticated = (user: SessionUser, workspace: Workspace | null) => {
+    setLoginNotice('');
     setCurrentUser(user);
     setActiveWorkspace(workspace);
     setInspectingWorkspace(null);
   };
 
   const handleRefreshSession = async () => {
-    const { user, workspace } = await restoreSessionFromFirebaseAuth(auth.currentUser);
+    const { user, workspace, notice } = await restoreSessionFromFirebaseAuth(auth.currentUser);
     setCurrentUser(user);
     setActiveWorkspace(workspace);
     setInspectingWorkspace(null);
+    if (notice) setLoginNotice(notice);
   };
 
   const handleLogout = () => {
     const userSnapshot = currentUser;
+    setLoginNotice('');
     setCurrentUser(null);
     setActiveWorkspace(null);
     setInspectingWorkspace(null);
@@ -104,6 +109,8 @@ export default function App() {
       return (
         <LoginPortal
           ownerEmail={OWNER_EMAIL}
+          initialNotice={loginNotice}
+          onDismissNotice={() => setLoginNotice('')}
           onAuthenticated={handleAuthenticated}
         />
       );

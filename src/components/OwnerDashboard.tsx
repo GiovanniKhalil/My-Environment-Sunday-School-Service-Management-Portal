@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Building2,
   CheckCircle2,
@@ -62,6 +62,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   const [activeTab, setActiveTab] = useState<OwnerTab>('workspaces');
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [leaderItems, setLeaderItems] = useState<OwnerLeaderAccountItem[]>([]);
+  const [leadersLoading, setLeadersLoading] = useState(true);
   const [applicants, setApplicants] = useState<SessionUser[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -69,7 +70,6 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   const [bannerMsg, setBannerMsg] = useState('');
   const [selectedChatChannelId, setSelectedChatChannelId] = useState<string>('');
   const [reconciling, setReconciling] = useState(false);
-  const reconciledIdsRef = useRef<Set<string>>(new Set());
 
   // Create Workspace Wizard Modal
   const [showWizard, setShowWizard] = useState(false);
@@ -135,13 +135,16 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   }, []);
 
   useEffect(() => {
+    setLeadersLoading(true);
     const unsubLeaders = subscribeOwnerLeaderAccounts(
       workspaces,
       (items) => {
         setLeaderItems(items);
+        setLeadersLoading(false);
       },
-      () => {
-        // auxiliary head-servant reconciliation listener
+      (err) => {
+        setError(err instanceof Error ? err.message : 'تعذر تحميل حسابات أمناء الفصول.');
+        setLeadersLoading(false);
       }
     );
     return () => unsubLeaders();
@@ -183,14 +186,6 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       if (manual) setReconciling(false);
     }
   };
-
-  useEffect(() => {
-    if (loading || workspaces.length === 0) return;
-    const unreconciled = workspaces.filter((ws) => !reconciledIdsRef.current.has(ws.id));
-    if (unreconciled.length === 0) return;
-    for (const ws of unreconciled) reconciledIdsRef.current.add(ws.id);
-    void runSSOTReconciliation(unreconciled, false);
-  }, [loading, workspaces]);
 
   const parseStagesFromConfig = (raw?: string, fallbackName?: string): WorkspaceStage[] => {
     const parts = (raw || '')
@@ -745,7 +740,12 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
         {/* Tab 3: Central Accounts & Security Hub */}
         {activeTab === 'security' && (
-          <OwnerSecurityHub currentUser={currentUser} workspaces={workspaces} />
+          <OwnerSecurityHub
+            currentUser={currentUser}
+            workspaces={workspaces}
+            leaderItems={leaderItems}
+            leadersLoading={leadersLoading}
+          />
         )}
 
         {/* Tab 4: Unified Leadership Chat Hub */}
@@ -899,7 +899,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                     <label className="block text-xs font-bold mb-1">كلمة المرور المؤقتة</label>
                     <PasswordInput
                       required
-                      minLength={4}
+                      minLength={6}
                       value={wizardForm.headTempPassword}
                       onChange={(e) => setWizardForm({ ...wizardForm, headTempPassword: e.target.value })}
                       placeholder="Temp1234"

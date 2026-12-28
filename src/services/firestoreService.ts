@@ -24,6 +24,7 @@ import {
   ensureAnonymousFirebaseAuth,
   ensureSilentCloudSessionReady,
   handleFirestoreError,
+  logFirestoreError,
   OperationType,
   signInOwnerWithGoogle,
   signOutFirebase,
@@ -57,7 +58,7 @@ import type {
   WorkspaceStage,
   WorkspaceStatus,
 } from '../types';
-import { formatLiveArabicDate, type ImportedStudentRow } from '../utils/api';
+import { formatLiveArabicDate, getLocalIsoDate, type ImportedStudentRow } from '../utils/api';
 
 export const OWNER_EMAIL = 'jovanni.ayman@gmail.com';
 export const DEFAULT_WORKSPACE_VERSE =
@@ -180,6 +181,28 @@ export function normalizePhone(phone: string): string {
   return digits.length >= 4 ? digits : (phone || '').trim();
 }
 
+export async function derivePhoneProof(salt: string, normPhone: string): Promise<string> {
+  const enc = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(normPhone),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const derivedBits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: enc.encode(`kdm-phone:${salt}`),
+      iterations: PASSWORD_HASH_ITERATIONS,
+      hash: 'SHA-512',
+    },
+    keyMaterial,
+    256
+  );
+  return Array.from(new Uint8Array(derivedBits), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export async function computeCredentialHashes(
   password: string,
   userId: string,
@@ -198,7 +221,7 @@ export async function computeCredentialHashes(
   const claimVerifier = await sha256Hex(claimProof);
   const normPhone = normalizePhone(phone);
   const phoneProofVerifier = normPhone
-    ? await sha256Hex(await sha256Hex(`${salt}:${normPhone}:phone-proof`))
+    ? await sha256Hex(await derivePhoneProof(salt, normPhone))
     : '';
   return { salt, passwordHash, claimProof, claimVerifier, phoneProofVerifier };
 }
@@ -209,7 +232,9 @@ type BatchOp =
   | { type: 'delete'; ref: DocumentReference };
 
 async function commitBatchOps(ops: BatchOp[], chunkSize = 400): Promise<void> {
+  const totalChunks = Math.ceil(ops.length / chunkSize);
   for (let i = 0; i < ops.length; i += chunkSize) {
+    const chunkIndex = Math.floor(i / chunkSize) + 1;
     const chunk = ops.slice(i, i + chunkSize);
     const batch = writeBatch(db);
     for (const op of chunk) {
@@ -217,7 +242,14 @@ async function commitBatchOps(ops: BatchOp[], chunkSize = 400): Promise<void> {
       else if (op.type === 'update') batch.update(op.ref, op.data);
       else batch.delete(op.ref);
     }
-    await batch.commit();
+    try {
+      await batch.commit();
+    } catch (err) {
+      const baseMsg = err instanceof Error ? err.message : String(err);
+      throw new Error(
+        `فشل حفظ الدفعة ${chunkIndex} من ${totalChunks} (${chunk.length} عملية): ${baseMsg}`
+      );
+    }
   }
 }
 
@@ -391,8 +423,12 @@ export async function getOwnerCredentialsInFirestore(): Promise<{
       username: data.username || 'owner',
       hasPassword: Boolean(data.passwordHash && data.salt),
     };
-  } catch {
-    return { username: 'owner', hasPassword: false };
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code === 'not-found') {
+      return { username: 'owner', hasPassword: false };
+    }
+    throw err;
   }
 }
 
@@ -402,8 +438,8 @@ export async function updateOwnerCredentialsInFirestore(
 ): Promise<void> {
   const cleanUser = username.trim();
   const cleanPass = String(password || '').trim();
-  if (!cleanUser || cleanPass.length < 4) {
-    throw new Error('يرجى إدخال اسم مستخدم صحيح وكلمة مرور (4 أحرف فأكثر).');
+  if (!cleanUser || cleanPass.length < 8) {
+    throw new Error('يرجى إدخال اسم مستخدم صحيح وكلمة مرور (8 أحرف فأكثر).');
   }
 
   const salt = randomSalt();
@@ -503,7 +539,7 @@ export async function loginOwnerWithUsernamePasswordInFirestore(
 
 export async function restoreSessionFromFirebaseAuth(
   firebaseUser: User | null
-): Promise<{ user: SessionUser | null; workspace: Workspace | null }> {
+): Promise<{ user: SessionUser | null; workspace: Workspace | null; notice?: string }> {
   if (!firebaseUser) {
     return { user: null, workspace: null };
   }
@@ -588,7 +624,17 @@ export async function restoreSessionFromFirebaseAuth(
       }
       return { user, workspace: ws };
     } catch {
-      return { user: null, workspace: null };
+      // Stale session or claimProof mismatch (e.g., applicant approved with new temp password)
+      const wasApprovedApplicant =
+        sessionData.role === 'applicant' && user.role !== 'applicant';
+      await logoutFromFirestore(user).catch(() => {});
+      return {
+        user: null,
+        workspace: null,
+        notice: wasApprovedApplicant
+          ? 'تم اعتماد وتفعيل حسابك كأمين فصل بنجاح! يرجى تسجيل الدخول الآن باستخدام اسم المستخدم وكلمة المرور المؤقتة الجديدة التي أرسلها لك صاحب المنصة.'
+          : 'انتهت صلاحية الجلسة الحالية أو تم تحديث بيانات حسابك. يرجى تسجيل الدخول مرة أخرى.',
+      };
     }
   }
 
@@ -748,7 +794,6 @@ export async function loginWithCredentials(
         syncBatch.update(
           doc(db, 'workspaces', entry.workspaceId, 'accounts', `acc_${entry.linkedProfileId}`),
           {
-            passwordHash: entry.passwordHash,
             mustChangePassword: entry.mustChangePassword,
             updatedAt: nowIso,
           }
@@ -964,9 +1009,19 @@ export async function resetPasswordWithPhoneInFirestore(
     throw new Error('لم يتم العثور على حساب مطابق لاسم المستخدم.');
   }
 
-  const phoneProof = await sha256Hex(`${entry.salt}:${cleanPhone}:phone-proof`);
-  const phoneProofVerifierAttempt = await sha256Hex(phoneProof);
-  if (!entry.phoneProofVerifier || phoneProofVerifierAttempt !== entry.phoneProofVerifier) {
+  const pbkdf2Proof = await derivePhoneProof(entry.salt, cleanPhone);
+  const pbkdf2Verifier = await sha256Hex(pbkdf2Proof);
+  let matchedProof = '';
+  if (entry.phoneProofVerifier && timingSafeEqual(pbkdf2Verifier, entry.phoneProofVerifier)) {
+    matchedProof = pbkdf2Proof;
+  } else {
+    const legacyProof = await sha256Hex(`${entry.salt}:${cleanPhone}:phone-proof`);
+    const legacyVerifier = await sha256Hex(legacyProof);
+    if (entry.phoneProofVerifier && timingSafeEqual(legacyVerifier, entry.phoneProofVerifier)) {
+      matchedProof = legacyProof;
+    }
+  }
+  if (!matchedProof) {
     throw new Error('رقم الهاتف غير مطابق للمسجل بالحساب.');
   }
 
@@ -979,7 +1034,7 @@ export async function resetPasswordWithPhoneInFirestore(
       passwordHash: nextCreds.passwordHash,
       claimVerifier: nextCreds.claimVerifier,
       phoneProofVerifier: nextCreds.phoneProofVerifier,
-      lastResetProof: phoneProof,
+      lastResetProof: matchedProof,
       mustChangePassword: false,
       updatedAt: nowIso,
     });
@@ -1002,7 +1057,28 @@ export async function changeOwnPasswordInFirestore(
 
   const loginKey = toLoginKey(currentUser.username);
   const nowIso = new Date().toISOString();
-  const creds = await computeCredentialHashes(cleanPass, currentUser.id, currentUser.phone || '');
+
+  // Preserve phone for reset verifier if currentUser.phone is missing in session memory
+  let resolvedPhone = currentUser.phone || '';
+  if (!resolvedPhone) {
+    const privSnap = await getDoc(doc(db, 'globalUsers', currentUser.id, 'private', 'info')).catch(
+      () => null
+    );
+    if (privSnap?.exists()) {
+      resolvedPhone = String((privSnap.data() as { phone?: string }).phone || '');
+    }
+  }
+  const creds = await computeCredentialHashes(cleanPass, currentUser.id, resolvedPhone);
+
+  let existingPhoneProofVerifier = '';
+  if (!resolvedPhone) {
+    const dirSnap = await getDoc(doc(db, 'loginDirectory', loginKey)).catch(() => null);
+    if (dirSnap?.exists()) {
+      existingPhoneProofVerifier = String(
+        (dirSnap.data() as { phoneProofVerifier?: string }).phoneProofVerifier || ''
+      );
+    }
+  }
 
   let existingSessionCreatedAt = nowIso;
   let existingMemberCreatedAt = nowIso;
@@ -1033,7 +1109,7 @@ export async function changeOwnPasswordInFirestore(
       salt: creds.salt,
       passwordHash: creds.passwordHash,
       claimVerifier: creds.claimVerifier,
-      phoneProofVerifier: creds.phoneProofVerifier,
+      phoneProofVerifier: creds.phoneProofVerifier || existingPhoneProofVerifier,
       mustChangePassword: false,
       updatedAt: nowIso,
     });
@@ -1064,7 +1140,6 @@ export async function changeOwnPasswordInFirestore(
       batch.update(
         doc(db, 'workspaces', currentUser.workspaceId, 'accounts', `acc_${currentUser.linkedProfileId}`),
         {
-          passwordHash: creds.passwordHash,
           mustChangePassword: false,
           updatedAt: nowIso,
         }
@@ -1128,7 +1203,7 @@ export function subscribeOwnerWorkspaces(
     },
     (err) => {
       if (onError) onError(err);
-      handleFirestoreError(err, OperationType.LIST, 'workspaces');
+      logFirestoreError(err, OperationType.LIST, 'workspaces');
     }
   );
 }
@@ -1160,13 +1235,13 @@ export function subscribeOwnerApplicants(
           onData(items);
         } catch (err) {
           if (onError) onError(err);
-          handleFirestoreError(err, OperationType.GET, 'globalUsers/applicants');
+          logFirestoreError(err, OperationType.GET, 'globalUsers/applicants');
         }
       })();
     },
     (err) => {
       if (onError) onError(err);
-      handleFirestoreError(err, OperationType.LIST, 'globalUsers');
+      logFirestoreError(err, OperationType.LIST, 'globalUsers');
     }
   );
 }
@@ -1266,7 +1341,7 @@ export function subscribeOwnerLeaderAccounts(
         },
         (err) => {
           if (onError) onError(err);
-          handleFirestoreError(err, OperationType.LIST, `workspaces/${ws.id}/accounts`);
+          logFirestoreError(err, OperationType.LIST, `workspaces/${ws.id}/accounts`);
         }
       )
     );
@@ -1347,7 +1422,7 @@ export function subscribeWorkspaceAccounts(
     },
     (err) => {
       if (onError) onError(err);
-      handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/accounts`);
+      logFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/accounts`);
     }
   );
 
@@ -1407,8 +1482,8 @@ export async function createWorkspaceInFirestore(payload: {
   const cleanHeadPhone = payload.headPhone.trim();
   const cleanHeadPass = String(payload.headTempPassword || '');
 
-  if (!cleanChurch || !cleanClass || !cleanHeadName || !cleanHeadUser || cleanHeadPass.length < 4) {
-    throw new Error('يرجى استيفاء بيانات الكنيسة والفصل وأمين الفصل وكلمة المرور المؤقتة.');
+  if (!cleanChurch || !cleanClass || !cleanHeadName || !cleanHeadUser || cleanHeadPass.length < 6) {
+    throw new Error('يرجى استيفاء بيانات الكنيسة والفصل وأمين الفصل وكلمة المرور المؤقتة (6 أحرف فأكثر).');
   }
 
   const validStages = payload.stages
@@ -1505,7 +1580,6 @@ export async function createWorkspaceInFirestore(payload: {
     linkedProfileId: headServantId,
     mustChangePassword: true,
     isActive: true,
-    passwordHash: creds.passwordHash,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -1740,8 +1814,11 @@ export async function deleteWorkspaceCascadeInFirestore(workspaceId: string): Pr
     const usersSnap = await getDocs(
       query(collection(db, 'globalUsers'), where('workspaceId', '==', workspaceId))
     );
+    const leaderIds = new Set<string>();
+    const allDeletedUserIds = new Set<string>();
     for (const uDoc of usersSnap.docs) {
       const uData = uDoc.data();
+      allDeletedUserIds.add(uDoc.id);
       const username = String(uData.username || '');
       if (username) {
         ops.push({ type: 'delete', ref: doc(db, 'loginDirectory', toLoginKey(username)) });
@@ -1749,10 +1826,47 @@ export async function deleteWorkspaceCascadeInFirestore(workspaceId: string): Pr
       ops.push({ type: 'delete', ref: doc(db, 'globalUsers', uDoc.id, 'private', 'info') });
       ops.push({ type: 'delete', ref: uDoc.ref });
       if (uData.role === 'head_servant' || uData.role === 'assistant_head') {
+        leaderIds.add(uDoc.id);
         const directId = `direct_${uDoc.id}`;
         const directMsgs = await getDocs(collection(db, 'environmentChat', directId, 'messages'));
         directMsgs.docs.forEach((m) => ops.push({ type: 'delete', ref: m.ref }));
         ops.push({ type: 'delete', ref: doc(db, 'environmentChat', directId) });
+      }
+    }
+
+    // Remove deleted leaders from custom chat groups
+    if (leaderIds.size > 0) {
+      const customGroupsSnap = await getDocs(
+        query(collection(db, 'environmentChat'), where('isCustomGroup', '==', true))
+      ).catch(() => null);
+      if (customGroupsSnap) {
+        for (const gDoc of customGroupsSnap.docs) {
+          const gData = gDoc.data() as EnvironmentChatChannel;
+          const memberIds = Array.isArray(gData.memberIds) ? gData.memberIds : [];
+          const toRemove = memberIds.filter((id) => leaderIds.has(id));
+          if (toRemove.length > 0) {
+            const nextMembers = memberIds.filter((id) => !leaderIds.has(id));
+            ops.push({
+              type: 'update',
+              ref: gDoc.ref,
+              data: {
+                memberIds: nextMembers,
+              },
+            });
+          }
+        }
+      }
+    }
+
+    // Clean up activeSessions for deleted workspace users
+    if (allDeletedUserIds.size > 0) {
+      const sessionsSnap = await getDocs(
+        query(collection(db, 'activeSessions'), where('workspaceId', '==', workspaceId))
+      ).catch(() => null);
+      if (sessionsSnap) {
+        for (const sDoc of sessionsSnap.docs) {
+          ops.push({ type: 'delete', ref: sDoc.ref });
+        }
       }
     }
 
@@ -1876,7 +1990,7 @@ export function subscribeWorkspaceBundle(
         },
         (err) => {
           onError('تعذر مزامنة بيانات الفصل.');
-          handleFirestoreError(err, OperationType.GET, `workspaces/${workspaceId}`);
+          logFirestoreError(err, OperationType.GET, `workspaces/${workspaceId}`);
         }
       )
     );
@@ -1888,7 +2002,7 @@ export function subscribeWorkspaceBundle(
           servants = snap.docs.map((d) => d.data() as Servant);
           emitIfReady();
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/servants`)
+        (err) => logFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/servants`)
       )
     );
 
@@ -1902,7 +2016,7 @@ export function subscribeWorkspaceBundle(
           emitIfReady();
         },
         (err) =>
-          handleFirestoreError(
+          logFirestoreError(
             err,
             OperationType.LIST,
             `workspaces/${workspaceId}/monthlySchedules`
@@ -1927,7 +2041,7 @@ export function subscribeWorkspaceBundle(
           emitIfReady();
         },
         (err) =>
-          handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/announcements`)
+          logFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/announcements`)
       )
     );
 
@@ -1940,7 +2054,7 @@ export function subscribeWorkspaceBundle(
             emitIfReady();
           },
           (err) =>
-            handleFirestoreError(
+            logFirestoreError(
               err,
               OperationType.GET,
               `workspaces/${workspaceId}/students/${currentUser.linkedProfileId}`
@@ -1960,7 +2074,7 @@ export function subscribeWorkspaceBundle(
             emitIfReady();
           },
           (err) =>
-            handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/changeRequests`)
+            logFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/changeRequests`)
         )
       );
     } else {
@@ -1975,7 +2089,7 @@ export function subscribeWorkspaceBundle(
           },
           (err) => {
             onError('تعذر تحميل قائمة المخدومين بسبب الصلاحيات.');
-            handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/students`);
+            logFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/students`);
           }
         )
       );
@@ -1987,7 +2101,7 @@ export function subscribeWorkspaceBundle(
             emitIfReady();
           },
           (err) =>
-            handleFirestoreError(
+            logFirestoreError(
               err,
               OperationType.LIST,
               `workspaces/${workspaceId}/visitationSchedules`
@@ -2004,7 +2118,7 @@ export function subscribeWorkspaceBundle(
             emitIfReady();
           },
           (err) =>
-            handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/changeRequests`)
+            logFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/changeRequests`)
         )
       );
     }
@@ -2019,7 +2133,7 @@ export function subscribeWorkspaceBundle(
           },
           (err) => {
             onError('تعذر تحميل حسابات الفصل بسبب الصلاحيات.');
-            handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/accounts`);
+            logFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/accounts`);
           }
         )
       );
@@ -2033,7 +2147,7 @@ export function subscribeWorkspaceBundle(
             emitIfReady();
           },
           (err) =>
-            handleFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/servantLogs`)
+            logFirestoreError(err, OperationType.LIST, `workspaces/${workspaceId}/servantLogs`)
         )
       );
     }
@@ -2113,7 +2227,7 @@ export async function recordBulkPointsInFirestore(
 ): Promise<void> {
   const delta = mode === 'penalty' ? -Math.abs(amount) : Math.abs(amount);
   const nowIso = new Date().toISOString();
-  const dateStr = nowIso.slice(0, 10);
+  const dateStr = getLocalIsoDate();
   const byId = new Map(currentStudents.map((s) => [s.id, s]));
   const ops: BatchOp[] = [];
 
@@ -2131,12 +2245,18 @@ export async function recordBulkPointsInFirestore(
       },
       ...(stu.pointsHistory || []),
     ].slice(0, 200);
+    const existingBadges = Array.isArray(stu.badges) ? stu.badges : [];
+    const nextBadges =
+      nextPoints >= 300 && !existingBadges.includes('درع التفوق الذهبي')
+        ? [...existingBadges, 'درع التفوق الذهبي']
+        : existingBadges;
     ops.push({
       type: 'update',
       ref: doc(db, 'workspaces', workspaceId, 'students', stu.id),
       data: {
         points: nextPoints,
         pointsHistory: nextHistory,
+        badges: nextBadges,
         updatedAt: nowIso,
       },
     });
@@ -2216,9 +2336,9 @@ export async function addStudentInFirestore(
 ): Promise<string> {
   const cleanName = form.fullName.trim();
   const cleanUser = form.username.trim();
-  const cleanPass = String(form.tempPassword || '123456').trim();
-  if (!cleanName || !cleanUser || cleanPass.length < 4) {
-    throw new Error('يرجى إدخال اسم المخدوم واسم المستخدم وكلمة مرور (4 أحرف فأكثر).');
+  const cleanPass = String(form.tempPassword || '').trim() || generateSecureTempPassword(8);
+  if (!cleanName || !cleanUser || cleanPass.length < 6) {
+    throw new Error('يرجى إدخال اسم المخدوم واسم المستخدم وكلمة مرور (6 أحرف فأكثر).');
   }
 
   const loginKey = toLoginKey(cleanUser);
@@ -2269,7 +2389,6 @@ export async function addStudentInFirestore(
     linkedProfileId: stuId,
     mustChangePassword: true,
     isActive: true,
-    passwordHash: creds.passwordHash,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -2357,6 +2476,44 @@ export async function importStudentsInFirestore(
   let skippedCount = 0;
   const ops: BatchOp[] = [];
 
+  // Prefetch docs for update items in parallel chunks (concurrency 12)
+  const updateItemsWithPhone = previewItems.filter(
+    (it) =>
+      it.status === 'update' &&
+      it.existingStudentId &&
+      it.updatePatch &&
+      (it.updatePatch.parentPhone || it.updatePatch.phone || '').trim().length > 0
+  );
+  const accExistsMap = new Map<string, boolean>();
+  const privExistsMap = new Map<string, boolean>();
+  const dirSnapMap = new Map<string, LoginDirectoryEntry | null>();
+
+  for (let c = 0; c < updateItemsWithPhone.length; c += 12) {
+    const chunk = updateItemsWithPhone.slice(c, c + 12);
+    await Promise.all(
+      chunk.map(async (it) => {
+        const target = existingById.get(it.existingStudentId!);
+        if (!target) return;
+        const userId = `usr_${target.id}`;
+        const [accSnap, privSnap, dirSnap] = await Promise.all([
+          getDoc(doc(db, 'workspaces', workspaceId, 'accounts', `acc_${target.id}`)).catch(() => null),
+          getDoc(doc(db, 'globalUsers', userId, 'private', 'info')).catch(() => null),
+          target.username
+            ? getDoc(doc(db, 'loginDirectory', toLoginKey(target.username))).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+        accExistsMap.set(target.id, Boolean(accSnap?.exists()));
+        privExistsMap.set(target.id, Boolean(privSnap?.exists()));
+        if (target.username) {
+          dirSnapMap.set(
+            target.username,
+            dirSnap?.exists() ? (dirSnap.data() as LoginDirectoryEntry) : null
+          );
+        }
+      })
+    );
+  }
+
   for (let i = 0; i < previewItems.length; i++) {
     const item = previewItems[i];
     if (item.status === 'skip') {
@@ -2400,40 +2557,33 @@ export async function importStudentsInFirestore(
         ''
       ).trim();
       if (newContactPhone) {
-        const accRef = doc(db, 'workspaces', workspaceId, 'accounts', `acc_${target.id}`);
-        const accSnap = await getDoc(accRef).catch(() => null);
-        if (accSnap?.exists()) {
+        if (accExistsMap.get(target.id)) {
           ops.push({
             type: 'update',
-            ref: accRef,
+            ref: doc(db, 'workspaces', workspaceId, 'accounts', `acc_${target.id}`),
             data: { phone: newContactPhone, updatedAt: nowIso },
           });
         }
 
         const userId = `usr_${target.id}`;
-        const privRef = doc(db, 'globalUsers', userId, 'private', 'info');
-        const privSnap = await getDoc(privRef).catch(() => null);
-        if (privSnap?.exists()) {
+        if (privExistsMap.get(target.id)) {
           ops.push({
             type: 'update',
-            ref: privRef,
+            ref: doc(db, 'globalUsers', userId, 'private', 'info'),
             data: { phone: newContactPhone },
           });
         }
 
         if (target.username) {
-          const dirKey = toLoginKey(target.username);
-          const dirRef = doc(db, 'loginDirectory', dirKey);
-          const dirSnap = await getDoc(dirRef).catch(() => null);
-          if (dirSnap?.exists()) {
-            const dirData = dirSnap.data() as LoginDirectoryEntry;
+          const dirData = dirSnapMap.get(target.username);
+          if (dirData) {
             const normPhone = normalizePhone(newContactPhone);
             const nextPhoneVerifier = normPhone
-              ? await sha256Hex(await sha256Hex(`${dirData.salt}:${normPhone}:phone-proof`))
+              ? await sha256Hex(await derivePhoneProof(dirData.salt, normPhone))
               : '';
             ops.push({
               type: 'update',
-              ref: dirRef,
+              ref: doc(db, 'loginDirectory', toLoginKey(target.username)),
               data: {
                 phoneProofVerifier: nextPhoneVerifier,
                 updatedAt: nowIso,
@@ -2495,7 +2645,7 @@ export async function importStudentsInFirestore(
     const userId = `usr_${stuId}`;
     const phoneForReset = (item.parentPhone || item.phone || '').trim();
     const rawPass = (item.tempPassword || '').trim();
-    const pass = rawPass.length >= 4 ? rawPass : generateSecureTempPassword(8);
+    const pass = rawPass.length >= 6 ? rawPass : generateSecureTempPassword(8);
     const creds = await computeCredentialHashes(pass, userId, phoneForReset);
 
     const student: Student = {
@@ -2529,7 +2679,6 @@ export async function importStudentsInFirestore(
       linkedProfileId: stuId,
       mustChangePassword: true,
       isActive: true,
-      passwordHash: creds.passwordHash,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
@@ -2660,7 +2809,7 @@ export async function deleteStudentInFirestore(
     {
       type: 'update',
       ref: doc(db, 'workspaces', workspaceId),
-      data: { studentCount: Math.max(0, currentTotalStudents - 1), updatedAt: nowIso },
+      data: { studentCount: increment(-1), updatedAt: nowIso },
     },
   ];
   if (student.username) {
@@ -2723,11 +2872,13 @@ export async function runBatchStudentsActionInFirestore(
         }
       }
     }
-    ops.push({
-      type: 'update',
-      ref: doc(db, 'workspaces', workspaceId),
-      data: { studentCount: Math.max(0, students.length - toDelete.length), updatedAt: nowIso },
-    });
+    if (toDelete.length > 0) {
+      ops.push({
+        type: 'update',
+        ref: doc(db, 'workspaces', workspaceId),
+        data: { studentCount: increment(-toDelete.length), updatedAt: nowIso },
+      });
+    }
   } else if (action === 'reset_points') {
     if (confirmKeyword !== 'تأكيد' && confirmKeyword !== 'تصفير النقاط') {
       throw new Error('يرجى كتابة كلمة «تأكيد» للمتابعة.');
@@ -2843,7 +2994,7 @@ export async function pruneExpiredSchedulesInFirestore(
   workspaceId: string,
   existingSchedules: MonthlySchedule[]
 ): Promise<number> {
-  const cutoff = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const cutoff = getLocalIsoDate(new Date(Date.now() - 14 * 24 * 60 * 60 * 1000));
   const expired = existingSchedules.filter((s) => s.date && s.date < cutoff);
   if (expired.length === 0) return 0;
 
@@ -2896,10 +3047,13 @@ export async function swapMonthlyScheduleTeachersInFirestore(
       nextBackupName = sl.backupTeacherName;
     }
   } else {
+    const isCustomPrimary = sch.primaryTeacherId === '__custom__';
     nextPrimaryId = sch.backupTeacherId;
     nextPrimaryName = sch.backupTeacherName === '-- بدون خادم احتياطي --' ? '' : sch.backupTeacherName;
-    nextBackupId = sch.primaryTeacherId;
-    nextBackupName = sch.primaryTeacherName || '-- بدون خادم احتياطي --';
+    nextBackupId = isCustomPrimary ? '' : sch.primaryTeacherId;
+    nextBackupName = isCustomPrimary
+      ? '-- بدون خادم احتياطي --'
+      : sch.primaryTeacherName || '-- بدون خادم احتياطي --';
   }
 
   try {
@@ -2949,6 +3103,10 @@ export async function autoDistributeVisitationInFirestore(
   if (students.length === 0) throw new Error('لا يوجد مخدومون لتوزيعهم حالياً.');
 
   const nowIso = new Date().toISOString();
+  const prevByStudentId = new Map<string, VisitationRecord>();
+  for (const v of existingVisitations) {
+    if (v.studentId) prevByStudentId.set(v.studentId, v);
+  }
   const ops: BatchOp[] = existingVisitations.map((v) => ({
     type: 'delete',
     ref: doc(db, 'workspaces', workspaceId, 'visitationSchedules', v.id),
@@ -2957,6 +3115,7 @@ export async function autoDistributeVisitationInFirestore(
   students.forEach((stu, idx) => {
     const srv = servants[idx % servants.length];
     const id = sanitizeId('vis');
+    const prev = prevByStudentId.get(stu.id);
     const rec: VisitationRecord = {
       id,
       workspaceId,
@@ -2967,9 +3126,9 @@ export async function autoDistributeVisitationInFirestore(
       parentPhone: stu.parentPhone,
       servantId: srv.id,
       servantName: srv.fullName,
-      status: 'pending',
+      status: prev?.status || 'pending',
       weekLabel,
-      notes: '',
+      notes: prev?.notes || '',
       lastUpdatedAt: nowIso,
     };
     ops.push({ type: 'set', ref: doc(db, 'workspaces', workspaceId, 'visitationSchedules', id), data: { ...rec } });
@@ -2992,7 +3151,7 @@ export async function resetVisitationStatusesInFirestore(
   const ops: BatchOp[] = existingVisitations.map((v) => ({
     type: 'update',
     ref: doc(db, 'workspaces', workspaceId, 'visitationSchedules', v.id),
-    data: { status: 'pending', weekLabel, notes: '', lastUpdatedAt: nowIso },
+    data: { status: 'pending', weekLabel, lastUpdatedAt: nowIso },
   }));
 
   try {
@@ -3108,9 +3267,9 @@ export async function addServantInFirestore(
   const cleanName = form.fullName.trim();
   const cleanUser = form.username.trim();
   const cleanPhone = form.phone.trim();
-  const cleanPass = String(form.tempPassword || '123456').trim();
-  if (!cleanName || !cleanUser || cleanPass.length < 4) {
-    throw new Error('يرجى إدخال اسم الخادم واسم المستخدم وكلمة المرور المؤقتة.');
+  const cleanPass = String(form.tempPassword || '').trim() || generateSecureTempPassword(8);
+  if (!cleanName || !cleanUser || cleanPass.length < 6) {
+    throw new Error('يرجى إدخال اسم الخادم واسم المستخدم وكلمة المرور المؤقتة (6 أحرف فأكثر).');
   }
 
   const loginKey = toLoginKey(cleanUser);
@@ -3154,7 +3313,6 @@ export async function addServantInFirestore(
     linkedProfileId: srvId,
     mustChangePassword: true,
     isActive: true,
-    passwordHash: creds.passwordHash,
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -3337,7 +3495,18 @@ export async function syncUnifiedAccountAcrossFirestore(
   }
 
   const nowIso = new Date().toISOString();
-  const userId = String(oldDirData?.userId || `usr_${linkedProfileId}`);
+  let userId = String(oldDirData?.userId || `usr_${linkedProfileId}`);
+  if (!oldDirData) {
+    const candidateGlobal = await getDoc(doc(db, 'globalUsers', userId)).catch(() => null);
+    if (!candidateGlobal?.exists()) {
+      const linkedSnap = await getDocs(
+        query(collection(db, 'globalUsers'), where('linkedProfileId', '==', linkedProfileId))
+      ).catch(() => null);
+      if (linkedSnap && !linkedSnap.empty) {
+        userId = linkedSnap.docs[0].id;
+      }
+    }
+  }
   const nextRole = (payload.role ?? accData?.role ?? currentRole) as
     | 'head_servant'
     | 'assistant_head'
@@ -3486,6 +3655,16 @@ export async function syncUnifiedAccountAcrossFirestore(
       ref: doc(db, 'workspaces', workspaceId, 'servants', linkedProfileId),
       data: { ...servantDoc },
     });
+    // Remove stale visitation records for student migrated to servant
+    const staleVisSnap = await getDocs(
+      query(
+        collection(db, 'workspaces', workspaceId, 'visitationSchedules'),
+        where('studentId', '==', linkedProfileId)
+      )
+    ).catch(() => null);
+    if (staleVisSnap) {
+      staleVisSnap.docs.forEach((vDoc) => ops.push({ type: 'delete', ref: vDoc.ref }));
+    }
   }
 
   // 2. Workspace Account document
@@ -3582,7 +3761,7 @@ export async function syncUnifiedAccountAcrossFirestore(
   if (oldDirData) {
     const normPhone = normalizePhone(nextPhone);
     const nextPhoneProofVerifier = normPhone
-      ? await sha256Hex(await sha256Hex(`${oldDirData.salt}:${normPhone}:phone-proof`))
+      ? await sha256Hex(await derivePhoneProof(oldDirData.salt, normPhone))
       : '';
 
     if (usernameChanged && newLoginKey) {
@@ -3645,11 +3824,11 @@ export async function syncUnifiedAccountAcrossFirestore(
     const wsPatch: Record<string, unknown> = {};
     if (wasStudent !== willBeStudent) {
       if (willBeStudent) {
-        wsPatch.studentCount = (wsData.studentCount || 0) + 1;
-        wsPatch.servantCount = Math.max(0, (wsData.servantCount || 1) - 1);
+        wsPatch.studentCount = increment(1);
+        wsPatch.servantCount = increment(-1);
       } else {
-        wsPatch.studentCount = Math.max(0, (wsData.studentCount || 1) - 1);
-        wsPatch.servantCount = (wsData.servantCount || 0) + 1;
+        wsPatch.studentCount = increment(-1);
+        wsPatch.servantCount = increment(1);
       }
     }
     if (nextRole === 'head_servant') {
@@ -3808,25 +3987,37 @@ export async function resetWorkspaceAccountPasswordInFirestore(
   tempPassword: string
 ): Promise<void> {
   const cleanPass = tempPassword.trim();
-  if (cleanPass.length < 4) {
-    throw new Error('كلمة المرور المؤقتة يجب أن لا تقل عن 4 أحرف.');
+  if (cleanPass.length < 6) {
+    throw new Error('كلمة المرور المؤقتة يجب أن لا تقل عن 6 أحرف.');
   }
 
   const loginKey = toLoginKey(account.username);
   let userId = `usr_${account.linkedProfileId}`;
+  let hasDir = false;
   try {
     const dirSnap = await getDoc(doc(db, 'loginDirectory', loginKey));
     if (dirSnap.exists()) {
+      hasDir = true;
       userId = String(dirSnap.data().userId || userId);
     }
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, `loginDirectory/${loginKey}`);
   }
 
+  if (!hasDir) {
+    throw new Error(
+      `لم يتم العثور على بيانات تسجيل الدخول للحساب (${account.username}). يرجى مزامنة الحسابات أو إعادة حفظ اسم المستخدم أولاً قبل تعيين كلمة مرور جديدة.`
+    );
+  }
+
   const nowIso = new Date().toISOString();
   const creds = await computeCredentialHashes(cleanPass, userId, account.phone || '');
 
   try {
+    const [globalSnap, privSnap] = await Promise.all([
+      getDoc(doc(db, 'globalUsers', userId)).catch(() => null),
+      getDoc(doc(db, 'globalUsers', userId, 'private', 'info')).catch(() => null),
+    ]);
     const batch = writeBatch(db);
     batch.update(doc(db, 'loginDirectory', loginKey), {
       salt: creds.salt,
@@ -3837,19 +4028,22 @@ export async function resetWorkspaceAccountPasswordInFirestore(
       updatedAt: nowIso,
     });
     batch.update(doc(db, 'workspaces', workspaceId, 'accounts', account.id), {
-      passwordHash: creds.passwordHash,
       mustChangePassword: true,
       updatedAt: nowIso,
     });
-    batch.update(doc(db, 'globalUsers', userId), {
-      mustChangePassword: true,
-      updatedAt: nowIso,
-    });
-    batch.update(doc(db, 'globalUsers', userId, 'private', 'info'), {
-      salt: creds.salt,
-      passwordHash: creds.passwordHash,
-      mustChangePassword: true,
-    });
+    if (globalSnap?.exists()) {
+      batch.update(doc(db, 'globalUsers', userId), {
+        mustChangePassword: true,
+        updatedAt: nowIso,
+      });
+    }
+    if (privSnap?.exists()) {
+      batch.update(doc(db, 'globalUsers', userId, 'private', 'info'), {
+        salt: creds.salt,
+        passwordHash: creds.passwordHash,
+        mustChangePassword: true,
+      });
+    }
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `loginDirectory/${loginKey}`);
@@ -3887,12 +4081,6 @@ export async function reviewChangeRequestInFirestore(
 ): Promise<void> {
   const nowIso = new Date().toISOString();
   try {
-    await updateDoc(doc(db, 'workspaces', workspaceId, 'changeRequests', changeRequest.id), {
-      status,
-      reviewedBy: reviewerName,
-      reviewedAt: nowIso,
-    });
-
     if (status === 'approved' && student) {
       const fieldMap: Record<string, keyof Student> = {
         'الاسم الكامل': 'fullName',
@@ -3910,6 +4098,12 @@ export async function reviewChangeRequestInFirestore(
         await updateStudentInFirestore(workspaceId, updatedStudent, student.username);
       }
     }
+
+    await updateDoc(doc(db, 'workspaces', workspaceId, 'changeRequests', changeRequest.id), {
+      status,
+      reviewedBy: reviewerName,
+      reviewedAt: nowIso,
+    });
   } catch (err) {
     handleFirestoreError(
       err,
@@ -4031,7 +4225,7 @@ export function subscribeChatChannels(
       },
       (err) => {
         onError(err);
-        handleFirestoreError(err, OperationType.LIST, 'environmentChat');
+        logFirestoreError(err, OperationType.LIST, 'environmentChat');
       }
     );
 
@@ -4041,7 +4235,7 @@ export function subscribeChatChannels(
         allWorkspaces = snap.docs.map((d) => d.data() as Workspace);
         emitHeadServants();
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'workspaces')
+      (err) => logFirestoreError(err, OperationType.LIST, 'workspaces')
     );
 
     const u3 = onSnapshot(
@@ -4050,7 +4244,7 @@ export function subscribeChatChannels(
         headUsers = snap.docs.map((d) => d.data() as Record<string, unknown>);
         emitHeadServants();
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'globalUsers')
+      (err) => logFirestoreError(err, OperationType.LIST, 'globalUsers')
     );
 
     return () => {
@@ -4124,7 +4318,7 @@ export function subscribeChatChannels(
           },
           (err) => {
             onError(err);
-            handleFirestoreError(err, OperationType.GET, `workspaces/${targetWsId}`);
+            logFirestoreError(err, OperationType.GET, `workspaces/${targetWsId}`);
           }
         )
       );
@@ -4159,7 +4353,7 @@ export function subscribeChannelMessages(
     },
     (err) => {
       onError(err);
-      handleFirestoreError(err, OperationType.LIST, `environmentChat/${channelId}/messages`);
+      logFirestoreError(err, OperationType.LIST, `environmentChat/${channelId}/messages`);
     }
   );
 }
@@ -4526,7 +4720,7 @@ export async function reconcileAllWorkspacesSSOTInFirestore(
         const newKey = authUsername ? toLoginKey(authUsername) : foundDirKey;
         const normPhone = normalizePhone(authPhone);
         const nextPhoneVerifier = normPhone
-          ? await sha256Hex(await sha256Hex(`${foundDir.salt}:${normPhone}:phone-proof`))
+          ? await sha256Hex(await derivePhoneProof(foundDir.salt, normPhone))
           : '';
         if (newKey !== foundDirKey && authUsername) {
           const targetSnap = await getDoc(doc(db, 'loginDirectory', newKey)).catch(() => null);

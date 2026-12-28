@@ -126,6 +126,7 @@ export const UnifiedChatHub: React.FC<UnifiedChatHubProps> = ({
 
   const endRef = useRef<HTMLDivElement | null>(null);
   const activeChannelIdRef = useRef<string>(activeChannelId);
+  const appliedInitialChannelRef = useRef<string>('');
 
   useEffect(() => {
     activeChannelIdRef.current = activeChannelId;
@@ -185,9 +186,10 @@ export const UnifiedChatHub: React.FC<UnifiedChatHubProps> = ({
         setChannels(filtered);
         setLoadingChannels(false);
 
-        if (initialChannelId) {
+        if (initialChannelId && appliedInitialChannelRef.current !== initialChannelId) {
           const target = filtered.find((c) => c.id === initialChannelId);
-          if (target && !activeChannelIdRef.current) {
+          if (target) {
+            appliedInitialChannelRef.current = initialChannelId;
             setActiveCategory(target.type);
             setActiveChannelId(target.id);
             return;
@@ -232,9 +234,10 @@ export const UnifiedChatHub: React.FC<UnifiedChatHubProps> = ({
   }, [currentUser, workspaceId, initialChannelId, availableCategories, canViewChannelClient]);
 
   useEffect(() => {
-    if (initialChannelId) {
+    if (initialChannelId && appliedInitialChannelRef.current !== initialChannelId) {
       const matched = visibleChannels.find((c) => c.id === initialChannelId);
       if (matched) {
+        appliedInitialChannelRef.current = initialChannelId;
         setActiveCategory(matched.type);
         setActiveChannelId(initialChannelId);
       }

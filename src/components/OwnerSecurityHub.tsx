@@ -28,7 +28,6 @@ import {
   getOwnerCredentialsInFirestore,
   type OwnerLeaderAccountItem,
   resetWorkspaceAccountPasswordInFirestore,
-  subscribeOwnerLeaderAccounts,
   subscribeWorkspaceAccounts,
   syncUnifiedAccountAcrossFirestore,
   updateOwnerCredentialsInFirestore,
@@ -40,6 +39,8 @@ import { PasswordInput } from './PasswordInput';
 interface OwnerSecurityHubProps {
   currentUser: SessionUser;
   workspaces: Workspace[];
+  leaderItems: OwnerLeaderAccountItem[];
+  leadersLoading: boolean;
 }
 
 type SecuritySubTab = 'leaders' | 'workspaces';
@@ -53,12 +54,12 @@ const ROLE_ARABIC: Record<string, string> = {
 export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
   currentUser,
   workspaces,
+  leaderItems,
+  leadersLoading,
 }) => {
   const [subTab, setSubTab] = useState<SecuritySubTab>('leaders');
 
   // Tab 1: Leaders Directory
-  const [leaderItems, setLeaderItems] = useState<OwnerLeaderAccountItem[]>([]);
-  const [leadersLoading, setLeadersLoading] = useState(true);
   const [leaderFilter, setLeaderFilter] = useState<LeaderFilter>('all');
   const [leaderSearch, setLeaderSearch] = useState('');
   const [feedback, setFeedback] = useState('');
@@ -71,7 +72,6 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
   const [ownerUsernameInput, setOwnerUsernameInput] = useState('');
   const [ownerPasswordInput, setOwnerPasswordInput] = useState('');
   const [savingOwner, setSavingOwner] = useState(false);
-  const [ownerIssuedPass, setOwnerIssuedPass] = useState('');
 
   useEffect(() => {
     void (async () => {
@@ -93,13 +93,12 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
     try {
       const cleanUser = ownerUsernameInput.trim();
       const cleanPass = ownerPasswordInput.trim();
-      if (!cleanUser || cleanPass.length < 4) {
-        throw new Error('يرجى إدخال اسم المستخدم وكلمة مرور (4 أحرف فأكثر).');
+      if (!cleanUser || cleanPass.length < 8) {
+        throw new Error('يرجى إدخال اسم المستخدم وكلمة مرور (8 أحرف فأكثر).');
       }
       await updateOwnerCredentialsInFirestore(cleanUser, cleanPass);
       setOwnerUsername(cleanUser);
       setOwnerHasPassword(true);
-      setOwnerIssuedPass(cleanPass);
       setEditingOwner(false);
       setOwnerPasswordInput('');
       setFeedback('تم تحديث بيانات دخول صاحب المنصة وحفظ كلمة المرور بنجاح.');
@@ -159,22 +158,6 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
       setSelectedWorkspaceId(workspaces[0]?.id || '');
     }
   }, [workspaces, selectedWorkspaceId]);
-
-  useEffect(() => {
-    setLeadersLoading(true);
-    const unsub = subscribeOwnerLeaderAccounts(
-      workspaces,
-      (items) => {
-        setLeaderItems(items);
-        setLeadersLoading(false);
-      },
-      (err) => {
-        setError(err instanceof Error ? err.message : 'تعذر تحميل حسابات أمناء الفصول.');
-        setLeadersLoading(false);
-      }
-    );
-    return () => unsub();
-  }, [workspaces]);
 
   useEffect(() => {
     if (!selectedWorkspaceId) {
@@ -310,8 +293,8 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
 
   const handleSaveLeaderPassword = async (item: OwnerLeaderAccountItem) => {
     const clean = tempPassInput.trim();
-    if (clean.length < 4) {
-      setError('كلمة المرور المؤقتة يجب أن لا تقل عن 4 أحرف.');
+    if (clean.length < 6) {
+      setError('كلمة المرور المؤقتة يجب أن لا تقل عن 6 أحرف.');
       return;
     }
     setError('');
@@ -433,7 +416,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
         <div className="flex items-center gap-2 text-xs text-[#755953] bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2.5">
           <Shield className="w-4 h-4 text-emerald-700 shrink-0" />
           <span>
-            صلاحية المالك عبر Google Sign-In فقط:{' '}
+            الدخول المزدوج للمالك (Google أو اسم المستخدم وكلمة المرور):{' '}
             <strong className="font-mono text-[#2C1813]">{currentUser.email || 'Google Auth'}</strong>
           </span>
         </div>
@@ -549,11 +532,6 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                   >
                     {ownerHasPassword ? 'مفعلة ومحمية بنجاح' : 'غير مسجلة (يُرجى تعيين كلمة مرور)'}
                   </span>
-                  {ownerIssuedPass && (
-                    <span className="text-[11px] font-mono text-[#2C1813] mt-1 block">
-                      كلمة المرور المؤقتة الحالية: <strong>{ownerIssuedPass}</strong>
-                    </span>
-                  )}
                 </div>
               </div>
             ) : (
@@ -576,7 +554,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                     <div className="flex items-center gap-2">
                       <PasswordInput
                         required
-                        minLength={4}
+                        minLength={8}
                         value={ownerPasswordInput}
                         onChange={(e) => setOwnerPasswordInput(e.target.value)}
                         placeholder="أدخل كلمة مرور قوية"
@@ -1152,7 +1130,7 @@ export const OwnerSecurityHub: React.FC<OwnerSecurityHubProps> = ({
                   <div className="flex items-center gap-1.5">
                     <PasswordInput
                       required
-                      minLength={4}
+                      minLength={6}
                       value={leaderForm.tempPassword}
                       onChange={(e) =>
                         setLeaderForm({ ...leaderForm, tempPassword: e.target.value })

@@ -63,6 +63,7 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
 
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [originalStudentUsername, setOriginalStudentUsername] = useState('');
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showBatchModal, setShowBatchModal] = useState(false);
@@ -246,17 +247,31 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !selectedStudent) return;
-    const dataUrl = await compressImageToDataUrl(file, 260, 0.78);
-    setSelectedStudent({ ...selectedStudent, avatarUrl: dataUrl });
+    setError('');
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 260, 0.78);
+      setSelectedStudent({ ...selectedStudent, avatarUrl: dataUrl });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحميل أو ضغط الصورة.');
+    }
   };
 
   const handleDeleteStudent = async (studentId: string) => {
     const target = students.find((s) => s.id === studentId);
     if (!target) return;
-    await deleteStudentInFirestore(workspace.id, target, students.length, visitationSchedules);
-    setSelectedStudent(null);
-    setFeedback('تم حذف ملف المخدوم.');
-    await onRefresh();
+    setSaving(true);
+    setError('');
+    try {
+      await deleteStudentInFirestore(workspace.id, target, students.length, visitationSchedules);
+      setDeleteConfirmId(null);
+      setSelectedStudent(null);
+      setFeedback('تم حذف ملف المخدوم.');
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر حذف ملف المخدوم.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleRunBatch = async (e: React.FormEvent) => {
@@ -508,6 +523,12 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
               </button>
             </div>
 
+            {error && (
+              <div className="px-4 py-2.5 rounded-xl bg-[#FDF2F4] border border-[#7A1523]/25 text-xs font-bold text-[#7A1523]">
+                {error}
+              </div>
+            )}
+
             <form onSubmit={handleSaveStudentDetail} className="space-y-4">
               <div className="flex items-center gap-4 p-4 rounded-2xl bg-[#FAF6EE] border border-[#EAE0D5]">
                 {selectedStudent.avatarUrl ? (
@@ -589,9 +610,10 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
                   <input
                     type="text"
                     dir="ltr"
+                    disabled={!isAdmin}
                     value={selectedStudent.username}
                     onChange={(e) => setSelectedStudent({ ...selectedStudent, username: e.target.value })}
-                    className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2 text-sm font-mono text-left"
+                    className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2 text-sm font-mono text-left disabled:opacity-60"
                   />
                 </div>
               </div>
@@ -673,7 +695,7 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
                 {isAdmin ? (
                   <button
                     type="button"
-                    onClick={() => handleDeleteStudent(selectedStudent.id)}
+                    onClick={() => setDeleteConfirmId(selectedStudent.id)}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#EAE0D5] hover:bg-[#FDF2F4] text-[#7A1523] text-xs font-bold cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -705,6 +727,11 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
+            {error && (
+              <div className="px-4 py-2.5 rounded-xl bg-[#FDF2F4] border border-[#7A1523]/25 text-xs font-bold text-[#7A1523]">
+                {error}
+              </div>
+            )}
             <form onSubmit={handleAddStudent} className="space-y-3">
               <input
                 type="text"
@@ -749,13 +776,23 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
                   className="bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2 text-sm font-mono text-left"
                 />
               </div>
-              <input
-                type="text"
-                value={addForm.address}
-                onChange={(e) => setAddForm({ ...addForm, address: e.target.value })}
-                placeholder="العنوان"
-                className="w-full bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2.5 text-sm"
-              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input
+                  type="tel"
+                  dir="ltr"
+                  value={addForm.phone}
+                  onChange={(e) => setAddForm({ ...addForm, phone: e.target.value })}
+                  placeholder="هاتف المخدوم (اختياري)"
+                  className="bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2 text-sm font-mono text-left"
+                />
+                <input
+                  type="text"
+                  value={addForm.address}
+                  onChange={(e) => setAddForm({ ...addForm, address: e.target.value })}
+                  placeholder="العنوان"
+                  className="bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3.5 py-2.5 text-sm"
+                />
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#EAE0D5]">
                 <input
                   type="text"
@@ -766,9 +803,10 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
                   className="bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl px-3 py-2 text-sm font-mono text-left"
                 />
                 <PasswordInput
+                  minLength={6}
                   value={addForm.tempPassword}
                   onChange={(e) => setAddForm({ ...addForm, tempPassword: e.target.value })}
-                  placeholder="كلمة مرور مؤقتة"
+                  placeholder="كلمة مرور مؤقتة (6+ أحرف)"
                   defaultVisible
                   className="w-full min-h-[44px] bg-[#FAF6EE] border border-[#EAE0D5] rounded-xl pr-3 pl-10 py-2 text-sm font-mono text-left focus:border-[#7A1523] focus:outline-none"
                 />
@@ -1082,6 +1120,12 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
                 </div>
               )}
 
+              {error && (
+                <div className="px-4 py-2.5 rounded-xl bg-[#FDF2F4] border border-[#7A1523]/25 text-xs font-bold text-[#7A1523]">
+                  {error}
+                </div>
+              )}
+
               <button
                 type="submit"
                 disabled={saving}
@@ -1090,6 +1134,35 @@ export const MakhdoumeenTab: React.FC<MakhdoumeenTabProps> = ({
                 {saving ? 'جاري التنفيذ...' : 'تنفيذ الإجراء'}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Student Confirmation Modal */}
+      {deleteConfirmId && (
+        <div className="fixed inset-0 w-full h-full z-[60] bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-md mx-auto p-5 sm:p-6 space-y-4">
+            <h3 className="text-base font-extrabold text-[#7A1523]">تأكيد حذف ملف المخدوم</h3>
+            <p className="text-xs text-[#755953] leading-relaxed">
+              هل أنت متأكد من حذف ملف المخدوم وحساب دخوله وسجل افتقاده نهائياً؟ لا يمكن التراجع عن هذا الإجراء.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmId(null)}
+                className="px-4 py-2 rounded-xl border border-[#EAE0D5] text-xs font-bold text-[#755953] cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleDeleteStudent(deleteConfirmId)}
+                className="px-5 py-2 rounded-xl bg-[#7A1523] hover:bg-[#620F1B] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {saving ? 'جاري الحذف...' : 'تأكيد الحذف'}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -84,9 +84,9 @@ The platform enforces a 6-tier role model across both UI routing and Firestore S
 
 ### State Management & Hybrid Backend Structure
 - **Client State (`src/App.tsx`, `WorkspaceShell.tsx`):** Real-time reactive state powered by Firebase Auth (`onAuthStateChanged`) and Firestore `onSnapshot` subscriptions (`subscribeWorkspaceBundle`, `subscribeChatChannels`, `subscribeChannelMessages`, `subscribeOwnerWorkspaces`, `subscribeOwnerApplicants`).
-- **Express & Vercel Serverless (`server.ts`, `api/index.ts`, `vercel.json`, `server/dbStore.ts`):**
+- **Express & Vercel Serverless (`server.ts`, `api/index.ts`, `vercel.json`):**
   - Exports a modular `createApp()` Express application mounted at `/api/*` for Vercel serverless (`api/index.ts`) while running local Vite middleware + Express on port `3000` when `!process.env.VERCEL`.
-  - Provides REST endpoints (`/api/health`, `/api/auth/*`, `/api/owner/*`, `/api/chat/*`, `/api/workspaces/:workspaceId/*`), HMAC-SHA256 stateless Bearer session tokens, and an SSE channel (`/api/chat/stream`).
+  - Exposes `/api/health` (`{ ok: true, mode: 'firebase' }`); all legacy REST API endpoints (`/api/auth/*`, `/api/owner/*`, `/api/chat/*`, `/api/workspaces/*`) have been retired and return `410 Gone` because the platform operates directly via Firebase Firestore.
 
 ---
 
@@ -129,11 +129,20 @@ Variables defined in `.env.example`:
 | :--- | :--- |
 | `npm run dev` | Starts the Express + Vite development server (`tsx server.ts`) on port `3000`. |
 | `npm run build` | Builds the production SPA bundle into `dist/`. |
-| `npm start` | Starts the production Node server (`node server.ts`). |
+| `npm start` | Starts the production Node server (`tsx server.ts`). |
 | `npm run preview` | Previews the built Vite output locally. |
 | `npm run lint` | Runs TypeScript type-checking (`tsc --noEmit`). |
-| `./node_modules/.bin/eslint firestore.rules` | Validates Firestore Security Rules with `@firebase/eslint-plugin-security-rules`. |
+| `npm run lint:rules` | Validates Firestore Security Rules with `@firebase/eslint-plugin-security-rules`. |
 | `npm run clean` | Removes `dist` and `server.js` build artifacts. |
 
 ### 4. Deployment (Vercel)
-`vercel.json` routes `/api/*` requests to `api/index.ts` (wrapping `createApp()` from `server.ts`) and serves the built SPA fallback via `/index.html`. Ensure your Firebase configuration (`firebase-applet-config.json`) and environment variables (`SESSION_SECRET`, `APP_URL`, `GEMINI_API_KEY`) are set in your Vercel project settings before deploying.
+`vercel.json` routes `/api/*` requests to `api/index.ts` (wrapping `createApp()` from `server.ts`) and serves the built SPA fallback via `/index.html`. Only `/api/health` (`{ ok: true, mode: 'firebase' }`) is active; legacy `/api/*` REST routes are retired and return `410 Gone`, as all application data and auth flows operate directly through Firebase Firestore and Firebase Authentication. Ensure your Firebase configuration (`firebase-applet-config.json`) and any required environment variables (`APP_URL`, `GEMINI_API_KEY`) are set in your Vercel project settings before deploying.
+
+---
+
+## SECURITY_NOTE
+
+The current multi-device login and self-service phone password reset flows validate credentials client-side using salted **PBKDF2-HMAC-SHA-512** (120,000 iterations) verifiers stored in `/loginDirectory/{loginKey}` and `/system_config/owner_credentials`. Legacy REST API routes (`/api/auth/*`, `/api/owner/*`, `/api/chat/*`, `/api/workspaces/*`) have been retired in favor of direct Firestore access protected by Security Rules (`410 Gone` on `/api/*`).
+
+**Known Architectural Limitation:** Because authentication currently runs from the browser without a custom server-side auth layer (Firebase Cloud Functions / Admin SDK), signed-in anonymous clients can read `/loginDirectory/{loginKey}` (exact document `get` only; `list` is disabled) and `/system_config/owner_credentials` to verify passwords, and unauthenticated phone-based reset has no server-side rate limiting. For full zero-exposure credential verification, server-side rate limiting, and instant remote session revocation, migrate password sign-in and password reset to **Firebase Authentication (Email/Password)** or **Cloud Functions with the Firebase Admin SDK**.
+

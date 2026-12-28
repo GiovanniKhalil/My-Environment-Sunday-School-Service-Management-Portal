@@ -39,6 +39,7 @@ import type {
 import {
   buildWhatsAppUrl,
   formatLiveArabicDate,
+  getLocalIsoDate,
   getWorkspaceStageNames,
   getWorkspaceStages,
 } from '../../utils/api';
@@ -51,7 +52,6 @@ import {
   saveMonthlyScheduleInFirestore,
   swapMonthlyScheduleTeachersInFirestore,
   updateVisitationInFirestore,
-  updateWorkspaceScheduleSegmentsInFirestore,
 } from '../../services/firestoreService';
 
 interface SchedulesAndVisitationTabProps {
@@ -294,7 +294,7 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
   const [schForm, setSchForm] = useState<ScheduleFormState>(() => {
     const initialSegments = getWorkspaceConfiguredSegments(workspace.scheduleSegments);
     return {
-      date: new Date().toISOString().slice(0, 10),
+      date: getLocalIsoDate(),
       stageLessons: buildInitialStageLessons(workspaceStages, servants),
       segmentConfigs: initialSegments,
       segmentDetails: buildDefaultSegmentDetails(initialSegments),
@@ -312,6 +312,7 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
   const [notesDraft, setNotesDraft] = useState<Record<string, string>>({});
   const [savingVisitId, setSavingVisitId] = useState<string>('');
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [showAutoDistributeConfirm, setShowAutoDistributeConfirm] = useState(false);
 
   // Multi-select Bulk Assignment Modal state
   const [assignModalServant, setAssignModalServant] = useState<Servant | null>(null);
@@ -326,7 +327,7 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
     setNewSegmentName('');
     const segs = getWorkspaceConfiguredSegments(workspace.scheduleSegments);
     setSchForm({
-      date: new Date().toISOString().slice(0, 10),
+      date: getLocalIsoDate(),
       stageLessons: buildInitialStageLessons(workspaceStages, servants),
       segmentConfigs: segs,
       segmentDetails: buildDefaultSegmentDetails(segs),
@@ -391,15 +392,9 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
     }));
     setNewSegmentName('');
     setShowAddSegmentForm(false);
-
-    try {
-      await updateWorkspaceScheduleSegmentsInFirestore(workspace.id, nextConfigs);
-    } catch {
-      // will also be persisted when saving the schedule
-    }
   };
 
-  const handleRemoveSegment = async (segKey: string) => {
+  const handleRemoveSegment = (segKey: string) => {
     setSegmentActionError('');
     const nextConfigs = schForm.segmentConfigs.filter((s) => s.key !== segKey);
     setSchForm((prev) => {
@@ -411,15 +406,9 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
         segmentDetails: nextDetails,
       };
     });
-
-    try {
-      await updateWorkspaceScheduleSegmentsInFirestore(workspace.id, nextConfigs);
-    } catch {
-      // will also be persisted when saving the schedule
-    }
   };
 
-  const handleRestoreDefaultSegments = async () => {
+  const handleRestoreDefaultSegments = () => {
     setSegmentActionError('');
     const defaults = DEFAULT_SEGMENTS.map((s) => ({ ...s }));
     setSchForm((prev) => {
@@ -435,12 +424,6 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
         segmentDetails: nextDetails,
       };
     });
-
-    try {
-      await updateWorkspaceScheduleSegmentsInFirestore(workspace.id, defaults);
-    } catch {
-      // will also be persisted when saving the schedule
-    }
   };
 
   const handleSaveSchedule = async (e: React.FormEvent) => {
@@ -558,6 +541,7 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
         servants,
         visitationSchedules
       );
+      setShowAutoDistributeConfirm(false);
       setFeedback('تم التوزيع التلقائي المتوازن للافتقاد على جميع الخدام بنجاح.');
       await onRefresh();
     } catch (err) {
@@ -576,8 +560,9 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
         'أسبوع جديد',
         visitationSchedules
       );
+      setNotesDraft({});
       setShowResetConfirm(false);
-      setFeedback('تم تصفير جميع حالات المتابعة إلى «في الانتظار» مع الحفاظ على التوزيع الثابت.');
+      setFeedback('تم تصفير جميع حالات المتابعة إلى «في الانتظار» مع الحفاظ على التوزيع والملاحظات.');
       await onRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تصفير الحالات.');
@@ -595,6 +580,13 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
     setError('');
     try {
       await updateVisitationInFirestore(workspace.id, visitId, status, notes);
+      if (notes !== undefined) {
+        setNotesDraft((prev) => {
+          const next = { ...prev };
+          delete next[visitId];
+          return next;
+        });
+      }
       await onRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحديث حالة الافتقاد.');
@@ -868,7 +860,7 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
           </button>
         </div>
 
-        {subTab === 'schedule' && (
+        {subTab === 'schedule' && isAdmin && (
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -1099,26 +1091,28 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              <button
-                type="button"
-                onClick={handleAutoDistribute}
-                disabled={saving || students.length === 0 || servants.length === 0}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#7A1523] hover:bg-[#620F1B] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
-              >
-                <RefreshCw className="w-4 h-4" />
-                توزيع تلقائي متوازن
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowResetConfirm(true)}
-                disabled={saving || visitationSchedules.length === 0}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#FAF6EE] hover:bg-[#FBF2D8] disabled:opacity-50 border border-[#EAE0D5] text-[#2C1813] text-xs font-bold cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4 text-[#A46714]" />
-                تصفير حالات المتابعة
-              </button>
-            </div>
+            {isAdmin && (
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowAutoDistributeConfirm(true)}
+                  disabled={saving || students.length === 0 || servants.length === 0}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#7A1523] hover:bg-[#620F1B] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  توزيع تلقائي متوازن
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowResetConfirm(true)}
+                  disabled={saving || visitationSchedules.length === 0}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#FAF6EE] hover:bg-[#FBF2D8] disabled:opacity-50 border border-[#EAE0D5] text-[#2C1813] text-xs font-bold cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4 text-[#A46714]" />
+                  تصفير حالات المتابعة
+                </button>
+              </div>
+            )}
           </section>
 
           {/* 2. 5 Live Summary Stat Cards */}
@@ -1314,13 +1308,15 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
                         <span className="px-2.5 py-1 rounded-lg bg-[#FAF6EE] border border-[#EAE0D5] text-[11px] font-bold text-[#A46714] font-mono tabular-nums">
                           {formatArabicAssignedCount(totalCount)}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => openBulkAssignModal(servant)}
-                          className="px-3 py-1.5 rounded-xl bg-[#7A1523] hover:bg-[#620F1B] text-white text-xs font-bold cursor-pointer"
-                        >
-                          تعديل المكلفين
-                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => openBulkAssignModal(servant)}
+                            className="px-3 py-1.5 rounded-xl bg-[#7A1523] hover:bg-[#620F1B] text-white text-xs font-bold cursor-pointer"
+                          >
+                            تعديل المكلفين
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -1537,6 +1533,35 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
         </div>
       )}
 
+      {/* Confirm Auto-Distribute Visitation Modal */}
+      {showAutoDistributeConfirm && (
+        <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#FFFDF9] border border-[#EAE0D5] rounded-3xl w-full max-w-[calc(100vw-24px)] sm:max-w-md mx-auto p-5 sm:p-6 space-y-4">
+            <h3 className="text-base font-extrabold text-[#2C1813]">تأكيد إعادة توزيع الافتقاد</h3>
+            <p className="text-xs text-[#755953] leading-relaxed">
+              سيتم إعادة توزيع جميع المخدومين بالتساوي على الخدام مع الحفاظ على حالات المتابعة والملاحظات السابقة لكل مخدوم. هل تريد المتابعة؟
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowAutoDistributeConfirm(false)}
+                className="px-4 py-2 rounded-xl border border-[#EAE0D5] text-xs font-bold text-[#755953] cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleAutoDistribute()}
+                className="px-5 py-2 rounded-xl bg-[#7A1523] hover:bg-[#620F1B] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {saving ? 'جاري التوزيع...' : 'تأكيد التوزيع'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Rich Multi-Card Weekly Service Schedule Modal */}
       {showScheduleModal && (
         <div className="fixed inset-0 w-full h-full z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
@@ -1561,6 +1586,14 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
             </div>
 
             <form onSubmit={handleSaveSchedule} className="overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-6">
+              {error && (
+                <div className="px-4 py-2.5 rounded-xl bg-[#FDF2F4] border border-[#7A1523]/25 text-xs font-bold text-[#7A1523] flex items-center justify-between gap-2">
+                  <span>{error}</span>
+                  <button type="button" onClick={() => setError('')} className="cursor-pointer shrink-0">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
               {/* 1. Date Picker + Live Arabic Date Label */}
               <div className="p-4 rounded-2xl bg-[#FAF6EE] border border-[#EAE0D5] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="sm:w-64">
@@ -1638,6 +1671,7 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
                           </label>
                           <input
                             type="text"
+                            maxLength={200}
                             value={sl.lessonTitle}
                             onChange={(e) => updateStage({ lessonTitle: e.target.value })}
                             placeholder={`أدخل عنوان درس ${sl.stageName}...`}
@@ -1957,6 +1991,7 @@ export const SchedulesAndVisitationTab: React.FC<SchedulesAndVisitationTabProps>
                 </label>
                 <textarea
                   rows={3}
+                  maxLength={500}
                   value={schForm.notes}
                   onChange={(e) => setSchForm((prev) => ({ ...prev, notes: e.target.value }))}
                   placeholder="أدخل أي تجهيزات، أدوات، جوائز، أو ملاحظات خاصة بهذا الأسبوع..."
